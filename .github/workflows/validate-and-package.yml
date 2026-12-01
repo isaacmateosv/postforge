@@ -71,7 +71,7 @@ jobs:
       - name: Verify the actual installer payload
         run: ./scripts/verify-artifacts.sh tray/build/PostForge.app "dist/PostForge-$(cat VERSION).pkg"
       - name: Upload package and checksum
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@v7
         with:
           name: postforge-package   # artifact names are per run and cannot contain "/" (branch names can)
           path: |
