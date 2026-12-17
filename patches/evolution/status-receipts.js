@@ -20,6 +20,20 @@
 //    that fixed it would view contacts' statuses for the account, but they never get that far
 //    while this patch is applied.
 //
+// 3. Status batches. Evolution sends a status in batches of 10 recipients: the first batch through
+//    sendMessage, then every other batch at once, each through sendMessage again. Each of those
+//    calls prepares the media from scratch (read, encrypt, thumbnail, upload), so a one-minute video
+//    to about a thousand contacts started about a hundred uploads at once. The container ran out of
+//    memory (Docker OOM kill, exit 137) after only the first batch was delivered. The first send
+//    stays as it is; each further batch gets that send's finished message (same id, media and
+//    caption) relayed in turn, which is what sendMessage itself does once the media is ready. As
+//    before, a batch that fails does not stop the others; it is logged.
+//
+// 4. Resuming a status. statusMessage passes an optional "messageId" from the request (WhatsApp
+//    message ids are upper-case hexadecimal) to the first batch, so broadcast-story.sh --resume-id
+//    can reach the people a partial send missed under the status's existing id: one entry in My
+//    status and one viewer list instead of a second post.
+//
 // docker-compose.yml runs this before Evolution starts, on the container's own copy of
 // dist/main.js. Every boot patches the image's original file (kept next to it as .pm-orig), so a
 // restarted container runs this version of the patches, not whatever an earlier boot left. It
@@ -29,6 +43,8 @@ const fs = require("fs");
 
 const FILE = process.env.PM_PATCH_FILE || "/evolution/dist/main.js";
 const ORIG = FILE + ".pm-orig";
+// A minified identifier.
+const NAME = String.raw`[\w$]+`;
 
 // Single-quoted on purpose: ${...} below are Prisma query parameters, not interpolations here.
 const SQL =
@@ -77,6 +93,57 @@ const PATCHES = [
     code: (mark, listVar, msgVar) =>
       mark + "if(" + msgVar + "?.key?.remoteJid===\"status@broadcast\"&&!" + msgVar + "?.key?.fromMe)continue;",
   },
+  {
+    name: "status batches",
+    mark: "/*pm-status-batches*/",
+    // The status branch of sendMessage ends with
+    // `return <first>&&(<sent>=await this.client.sendMessage(<jid>,<msg>.status.content,{backgroundColor:..,font:..,
+    // statusJidList:<first>}),<id>=<sent>.key.id),<rest>.length===0||await Promise.allSettled(<rest>.map(async
+    // <batch>=>await this.client.sendMessage(<jid>,<msg>.status.content,{..,statusJidList:<batch>,messageId:<id>}))),<sent>}`.
+    anchor: new RegExp(
+      String.raw`return (${NAME})&&\((${NAME})=await this\.client\.sendMessage\((${NAME}),(${NAME})\.status\.content,` +
+        String.raw`\{backgroundColor:\4\.status\.option\.backgroundColor,font:\4\.status\.option\.font,statusJidList:\1\}\),` +
+        String.raw`(${NAME})=\2\.key\.id\),(${NAME})\.length===0\|\|await Promise\.allSettled\(\6\.map\(async (${NAME})=>` +
+        String.raw`await this\.client\.sendMessage\(\3,\4\.status\.content,\{backgroundColor:\4\.status\.option\.backgroundColor,` +
+        String.raw`font:\4\.status\.option\.font,statusJidList:\7,messageId:\5\}\)\)\),\2\}`,
+      "g"
+    ),
+    needs: [],
+    // Replaces the match. The first batch may carry a resumed message id (patch 4); the others are
+    // relayed one after another, so one send never holds more than one copy of the media.
+    replace: (mark, first, sent, jid, msg, id, rest, batch) => {
+      const option = msg + ".status.option";
+      return (
+        "return " + first + "&&(" + sent + "=await this.client.sendMessage(" + jid + "," + msg + ".status.content,{" +
+        "backgroundColor:" + option + ".backgroundColor,font:" + option + ".font,statusJidList:" + first + "," +
+        "...(" + option + ".messageId?{messageId:" + option + ".messageId}:{})})," + id + "=" + sent + ".key.id)," +
+        mark + "await(async()=>{let pmSent=1,pmFailed=0;" +
+        "for(const " + batch + " of " + sent + "?" + rest + ":[]){try{" +
+        "await this.client.relayMessage(" + jid + "," + sent + ".message,{messageId:" + id + ",statusJidList:" + batch + "});" +
+        "pmSent++}catch(pmErr){pmFailed++;" +
+        'this.logger.warn("pm-status-batches: a batch of "+' + batch + '.length+" was not reached: "+(pmErr&&pmErr.message))}}' +
+        sent + "&&" + rest + ".length&&" +
+        'this.logger.info("pm-status-batches: "+' + id + '+" reached "+pmSent+" of "+(' + rest + '.length+1)+" batches"+' +
+        '(pmFailed?" ("+pmFailed+" failed)":""))' +
+        "})()," + sent + "}"
+      );
+    },
+  },
+  {
+    name: "status resume id",
+    mark: "/*pm-status-resume*/",
+    // statusMessage: `let <formatted>=await this.formatStatusMessage(<request>);return await
+    // this.sendMessageWithTyping("status@broadcast",{status:<formatted>})`.
+    anchor: new RegExp(
+      String.raw`let (${NAME})=await this\.formatStatusMessage\((${NAME})\);` +
+        String.raw`(?=return await this\.sendMessageWithTyping\("status@broadcast",\{status:\1\}\))`,
+      "g"
+    ),
+    needs: [],
+    code: (mark, formatted, request) =>
+      mark + "typeof " + request + '.messageId=="string"&&/^[0-9A-F]{16,64}$/.test(' + request + ".messageId)&&(" +
+      formatted + ".option.messageId=" + request + ".messageId);",
+  },
 ];
 
 function apply(src, patch) {
@@ -87,7 +154,10 @@ function apply(src, patch) {
   for (const needed of patch.needs) {
     if (!src.includes(needed)) return [src, "NOT applied: " + needed + " not found (image changed?)"];
   }
-  const out = src.replace(patch.anchor, (match, ...groups) => match + patch.code(patch.mark, ...groups));
+  // A patch with `replace` rewrites the matched code; the others insert theirs right after it.
+  const out = src.replace(patch.anchor, (match, ...groups) =>
+    patch.replace ? patch.replace(patch.mark, ...groups) : match + patch.code(patch.mark, ...groups)
+  );
   return [out, "applied"];
 }
 
@@ -118,10 +188,14 @@ function main() {
   return results;
 }
 
-let results;
-try {
-  results = main();
-} catch (err) {
-  results = ["NOT applied: " + err.message];
+if (require.main === module) {
+  let results;
+  try {
+    results = main();
+  } catch (err) {
+    results = ["NOT applied: " + err.message];
+  }
+  for (const line of results) console.log("[pm-patch] " + line);
 }
-for (const line of results) console.log("[pm-patch] " + line);
+
+module.exports = { PATCHES, apply };

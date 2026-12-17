@@ -36,3 +36,24 @@ class RefreshTests(unittest.TestCase):
         '''
         result=subprocess.run(['bash','-c',program],env=dict(os.environ,TEST_SCRIPT=str(script)),capture_output=True,text=True,check=True)
         self.assertIn('scheduler=false',result.stdout);self.assertIn('Postiz=503',result.stdout)
+
+    def test_resume_host_agent_starts_the_agent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log=Path(tmp)/'calls';script=Path(__file__).parent/'refresh-services.sh'
+            program='''python3() { printf '%s\\n' "$*" >> "$TEST_LOG"; }
+            DIR=/synthetic/postforge
+            . "$TEST_SCRIPT"
+            resume_host_agent
+            '''
+            subprocess.run(['bash','-c',program],env=dict(os.environ,TEST_LOG=str(log),TEST_SCRIPT=str(script)),check=True)
+            self.assertEqual(log.read_text(),'/synthetic/postforge/scripts/host_agent.py start\n')
+
+    def test_installed_refresh_brings_the_agent_back_after_the_health_gate(self):
+        # An in-app update stopped the agent and never restarted it: scheduled WhatsApp Statuses
+        # and Telegram went quiet until something else started it.
+        script=(Path(__file__).resolve().parent.parent/'publish-machine.sh').read_text()
+        block=script.split('  refresh-installed-services)',1)[1].split('\n    ;;',1)[0]
+        stop=block.index('host_agent.py" stop');health=block.index('wait_refreshed_stack');resume=block.index('resume_host_agent')
+        self.assertLess(stop,health);self.assertLess(health,resume)
+        # A healthy refresh is not rolled back because the agent alone failed to start.
+        self.assertRegex(block[resume:],r'^resume_host_agent \|\| echo ')

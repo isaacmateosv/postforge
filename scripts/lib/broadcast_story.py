@@ -13,6 +13,13 @@ Why it is built this way (Evolution v2.3.7 + Baileys 7.0.0-rc.9, see docs/reconn
   * Evolution splits the list into batches of 10 and Baileys serializes them behind one
     per-account mutex, so one request costs (#recipients / 10) sequential relays and the
     HTTP call only returns at the end. If the client gives up, Evolution keeps sending.
+    Stock 2.3.7 prepares and uploads the media again for every batch, all at once, which ran
+    the container out of memory on a one-minute video to the full audience; the status
+    patches relay the one prepared message to each batch in turn instead.
+  * A status that reached only part of its audience is finished with --resume-id: the same
+    post goes to the rest under its existing message id, so the owner's My status keeps one
+    entry and one viewer list. That id is the first batch's, which always includes the
+    account's own phone, so a resumed send does not add the phone again.
   * allContacts:true is NOT on-demand: it expands to every contact with a pushName.
   * Stock Evolution drops WhatsApp's receipts for statuses (it only uses
     message-receipt.update to mark incoming chats read), so every sent status stays PENDING.
@@ -40,6 +47,10 @@ from whatsapp_pending import STATUS_PART_SECONDS  # noqa: E402
 
 VIP_FILE = os.path.join(pmlib.ROOT, "config", "whatsapp", "vip-list.txt")
 EVO_BATCH = 10
+# WhatsApp message ids are upper-case hexadecimal: 3EB0... from linked devices, 32 digits from phones.
+MESSAGE_ID = re.compile(r"[0-9A-F]{16,64}")
+# Evolution keeps a requested message id only while both status patches are live.
+RESUME_PATCHES = ("/*pm-status-batches*/", "/*pm-status-resume*/")
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif", ".gif", ".tif", ".tiff"}
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi", ".3gp"}
 MAX_VIDEO_SECONDS = STATUS_PART_SECONDS
@@ -215,9 +226,23 @@ def build_payload(args, content, jids):
         payload = {"type": "image" if args.image else "video", "content": content, "statusJidList": jids}
         if args.text:
             payload["caption"] = args.text
-        return payload
-    return {"type": "text", "content": args.text,
-            "backgroundColor": args.bg, "font": args.font, "statusJidList": jids}
+    else:
+        payload = {"type": "text", "content": args.text,
+                   "backgroundColor": args.bg, "font": args.font, "statusJidList": jids}
+    if getattr(args, "resume_id", None):
+        payload["messageId"] = args.resume_id
+    return payload
+
+
+def check_resume(args):
+    """--resume-id finishes a status for the people listed in --to-file; refuse anything looser."""
+    if not args.resume_id:
+        return
+    if not MESSAGE_ID.fullmatch(args.resume_id):
+        raise PMError("--resume-id takes the status's WhatsApp message id (upper-case hexadecimal, like 3EB0...).")
+    if not args.to_file:
+        raise PMError("--resume-id needs --to-file with the people the status did not reach "
+                      "(for example the status-retry file the failed send wrote).")
 
 
 def post_status(env, instance, payload, timeout):
@@ -345,6 +370,8 @@ def main():
             "  ./scripts/broadcast-story.sh --to all --yes \"Pedidos abiertos para el fin de semana 🥐\"\n"
             "  ./scripts/broadcast-story.sh --history\n"
             "  ./scripts/broadcast-story.sh --viewers 3EB08BF293DA1EECFB3EE2\n"
+            "  ./scripts/broadcast-story.sh --video oven.mp4 --to-file logs/status-retry-....txt \\\n"
+            "      --resume-id 3EB08BF293DA1EECFB3EE2 --yes \"Same caption\"   (finish a partial send)\n"
         ),
     )
     parser.add_argument("text", nargs="?", help="status text, or the caption for image/video")
@@ -364,7 +391,11 @@ def main():
     parser.add_argument("--history", nargs="?", const=15, type=int, metavar="N",
                         help="list the last N statuses recorded by Evolution, with receipts")
     parser.add_argument("--viewers", metavar="ID", help="who received / viewed the status with this message id")
+    parser.add_argument("--resume-id", metavar="ID",
+                        help="finish a status that reached only part of its audience: send the same post "
+                             "under this message id to the people in --to-file")
     args = parser.parse_args()
+    check_resume(args)
 
     env = pmlib.load_env()
     args.to = args.to or env.get("WA_STATUS_AUDIENCE", "all")
@@ -388,14 +419,22 @@ def main():
     if conn != "open":
         raise PMError("WhatsApp instance '%s' is not connected (state=%s). Start the stack / re-link the phone."
                       % (instance, conn or status))
+    if args.resume_id:
+        from wa_settings import patched
+        if not all(patched(mark) for mark in RESUME_PATCHES):
+            raise PMError("Evolution is not running the status patches that keep a message id, so this would "
+                          "post a second status. Restart Evolution (docker compose up -d evolution-api) and retry.")
 
     info("[1/3] Resolving audience...")
     label, jids, own_jid = resolve_audience(args, env, instance)
-    own = [own_jid] if own_jid else []
+    # The status's first batch already reached the account's own phone (see the module notes).
+    own = [own_jid] if own_jid and not args.resume_id else []
     batches = math.ceil((len(jids) + len(own)) / float(EVO_BATCH))
     info("      Audience '%s': %d recipients%s (%d Evolution relays of %d)."
          % (label, len(jids), " + the account’s own phone" if own else "", batches, EVO_BATCH))
-    if not own:
+    if args.resume_id:
+        info("      Resuming status %s: the account’s own phone already has it." % args.resume_id)
+    elif not own:
         warn("Could not read the account’s own number: this status will not show in its My status list.")
     if label != "test" and not args.yes and not args.dry_run:
         raise PMError("Audience '%s' reaches %d real people. Get the exact content approved first, then "
@@ -446,6 +485,9 @@ def main():
             if outcome == "sent":
                 info("      ✔ Sent: id=%s (%d recipients, %ss). Who viewed it: --viewers %s"
                      % (msg_id, len(group), took, msg_id))
+                if args.resume_id and msg_id != args.resume_id:
+                    warn("Evolution sent this as id %s, not %s: these recipients got it as a separate status."
+                         % (msg_id, args.resume_id))
             elif outcome == "client_timeout":
                 warn("Stopped waiting after %ss. Evolution keeps relaying in the background; check "
                      "./scripts/broadcast-story.sh --history in a few minutes." % took)

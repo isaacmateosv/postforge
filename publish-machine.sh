@@ -540,6 +540,8 @@ case "${1:-}" in
       echo "✖ The refreshed PostForge services did not pass their health checks." >&2
       exit 1
     fi
+    # Healthy services are updated: an agent that will not start is reported, not rolled back.
+    resume_host_agent || echo "⚠ Services are updated, but the agent for WhatsApp Statuses and Telegram did not start. Use Start services in PostForge." >&2
     ;;
 
   restart)

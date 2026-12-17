@@ -31,3 +31,10 @@ wait_refreshed_stack() {
   done
   return 1
 }
+
+# The refresh stops the host agent (it sends approved WhatsApp Statuses and answers Telegram) so
+# nothing acts while containers are recreated. Healthy services bring it back, as Start services
+# does in the app; without this an update left scheduled Statuses and Telegram silently idle.
+resume_host_agent() {
+  python3 "$DIR/scripts/host_agent.py" start
+}

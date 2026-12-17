@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+- Long WhatsApp Status videos reach the whole audience again. Evolution 2.3.7 prepared and uploaded the video again for every group of 10 contacts, all at once, and ran out of memory after the first group; PostForge's Evolution patches now upload it once and send it to each group in turn
+- `broadcast-story.sh --resume-id` finishes a Status that reached only part of its audience under the same post, so **My status** keeps one entry and one viewer list instead of showing a second post
+- After an in-app update on macOS or Linux, the agent that sends scheduled WhatsApp Statuses and answers Telegram starts again by itself. Until now it stayed off until the next approval or **Start services**
+
 ## [2.1.0]
 
 - Backups work out of the box. Encryption is now built into the app, so creating, inspecting and restoring a backup no longer needs OpenSSL, which Windows lacks. The format is unchanged: existing backups open as before, and OpenSSL can still open new ones by hand. Every release build checks this against OpenSSL on macOS, Windows and Linux.
