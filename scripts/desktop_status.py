@@ -4,6 +4,7 @@
 import base64
 import html
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -62,10 +63,67 @@ def whatsapp_logout(env, payload):
     code, _ = pmlib.http('DELETE', 'http://localhost:8080/instance/logout/' + instance, headers, timeout=15)
     if code not in (200, 201, 404):
         # A half-closed session cannot log out; removing the instance also clears it.
+        try:
+            keep_audience(env)
+        except (pmlib.PMError, OSError, ValueError) as error:
+            print('WhatsApp audience could not be kept before unlinking (%s).' % type(error).__name__, file=sys.stderr)
         code, _ = pmlib.http('DELETE', 'http://localhost:8080/instance/delete/' + instance, headers, timeout=15)
         if code not in (200, 201, 404):
             raise pmlib.PMError('Evolution could not unlink WhatsApp. Check that services are running. / Evolution no pudo desvincular WhatsApp. Revisa que los servicios estén en ejecución.')
     return whatsapp(env)
+
+
+# Removing the Evolution instance cascades to its contacts, which are the "all contacts" Status
+# audience. They are kept privately for the same number to get back when it links again; another
+# number never inherits them, and the file is removed either way.
+AUDIENCE_CARRYOVER = 'whatsapp-audience-carryover.json'
+
+
+def _digits(value):
+    return re.sub(r'\D', '', str(value or '').split('@')[0].split(':')[0])
+
+
+def _instance_name(env):
+    return "'" + env.get('WA_INSTANCE', 'status-engine').replace("'", "''") + "'"
+
+
+def keep_audience(env):
+    rows = pmlib.psql(
+        "SELECT json_build_object('owner', i.\"ownerJid\", 'contacts', coalesce((SELECT json_agg(json_build_object("
+        "'jid', c.\"remoteJid\", 'name', c.\"pushName\")) FROM evolution.\"Contact\" c WHERE c.\"instanceId\"=i.id "
+        "AND c.\"remoteJid\" LIKE '%@s.whatsapp.net'), '[]'::json))::text "
+        "FROM evolution.\"Instance\" i WHERE i.name=" + _instance_name(env), env)
+    kept = json.loads(rows[0][0]) if rows and rows[0] else {}
+    if not _digits(kept.get('owner')) or not kept.get('contacts'):
+        return 0
+    path = Path(pmlib.RUN_DIR) / AUDIENCE_CARRYOVER
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as handle:
+        json.dump({'owner': _digits(kept['owner']), 'contacts': kept['contacts']}, handle)
+    return len(kept['contacts'])
+
+
+def restore_audience(env, number):
+    """After linking: give a returning number its kept audience back. Returns how many were added."""
+    path = Path(pmlib.RUN_DIR) / AUDIENCE_CARRYOVER
+    if not path.exists():
+        return 0
+    try:
+        kept = json.loads(path.read_text())
+    except (OSError, ValueError):
+        kept = {}
+    if not kept.get('owner') or kept.get('owner') != _digits(number):
+        path.unlink(missing_ok=True)
+        return 0
+    contacts = json.dumps(kept.get('contacts') or []).replace("'", "''")
+    rows = pmlib.psql(
+        "WITH added AS (INSERT INTO evolution.\"Contact\" (id, \"remoteJid\", \"pushName\", \"createdAt\", \"updatedAt\", \"instanceId\") "
+        "SELECT gen_random_uuid()::text, x.jid, x.name, now(), now(), i.id "
+        "FROM evolution.\"Instance\" i, json_to_recordset('" + contacts + "'::json) AS x(jid text, name text) "
+        "WHERE i.name=" + _instance_name(env) + " AND x.jid LIKE '%@s.whatsapp.net' ON CONFLICT DO NOTHING RETURNING 1) "
+        "SELECT count(*) FROM added", env)
+    path.unlink(missing_ok=True)
+    return int(rows[0][0]) if rows and rows[0] else 0
 
 
 def dashboard(env):
@@ -107,7 +165,8 @@ def dashboard(env):
                                    'background': item.get('background','#128C7E'),
                                    'audience':item.get('audience',env.get('WA_STATUS_AUDIENCE','all')),
                                    'recipient_count':len([p for p in item.get('recipients',env.get('WA_TEST_RECIPIENTS','')).split(',') if p]),
-                                   'delivery_part':item.get('delivery_part'),'delivery_parts':item.get('delivery_parts'),'completed_parts':item.get('completed_parts',0)}
+                                   'delivery_part':item.get('delivery_part'),'delivery_parts':item.get('delivery_parts'),'completed_parts':item.get('completed_parts',0),
+                                   'review_reason':item.get('review_reason'),'review_detail':item.get('review_detail','')}
                                   for item in whatsapp_pending._read() if item.get('status') in ('pending','needs_review','sending')]
     return result
 

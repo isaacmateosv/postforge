@@ -90,6 +90,31 @@ def approve(item_id=None, source="explicit-whatsapp-command"):
         return item["id"]
 
 
+def resolve(item_id, action):
+    """Settle a Status held for review: 'retry' queues it again (it sends now if its time passed),
+    'discard' cancels it. Returns the id, or None when the Status is no longer held."""
+    if action not in ("retry", "discard"):
+        raise pmlib.PMError("Choose to send this Status again or discard it. / Elige volver a enviar este Estado o descartarlo.")
+    now = int(time.time())
+    with _queue_lock():
+        items = _read()
+        for item in items:
+            if item.get("id") != item_id or item.get("status") != "needs_review":
+                continue
+            if action == "retry":
+                item["retried_from"] = item.get("review_reason")
+                for key in ("review_reason", "review_detail", "review_at", "delivery_part", "delivery_parts",
+                            "completed_parts", "progress_at"):
+                    item.pop(key, None)
+                item.update(status="pending", approved=True, approval_source="desktop-review", approved_at=now, retried_at=now)
+            else:
+                item.update(status="cancelled", approved=False, cancelled_at=now,
+                            cancel_reason="Discarded in PostForge after delivery review")
+            _write(items)
+            return item["id"]
+    return None
+
+
 def _due(item):
     try:
         when = datetime.fromisoformat(item["when"].replace("Z", "+00:00"))
@@ -140,8 +165,30 @@ def _send_item(item):
                 args.extend((flag, path))
             if item.get("caption"):
                 args.append(item["caption"])
-            subprocess.run(args, check=True,env=delivery_env)
+            try:
+                done = subprocess.run(args, check=True, env=delivery_env, stderr=subprocess.PIPE, text=True)
+            except subprocess.CalledProcessError as error:
+                _echo(error.stderr)
+                raise StatusDeliveryError(_failure_detail(error.stderr)) from error
+            _echo(done.stderr)
             _delivery_progress(item["id"],index+1,len(parts),index+1)
+
+
+class StatusDeliveryError(RuntimeError):
+    """The Status script failed; the message is its own reason, shown in the desktop review."""
+
+
+def _echo(stream):
+    # The script's warnings and errors still reach the worker log after being read for the review.
+    if isinstance(stream, str) and stream:
+        sys.stderr.write(stream)
+        sys.stderr.flush()
+
+
+def _failure_detail(stream):
+    lines = [line.strip() for line in (stream if isinstance(stream, str) else "").splitlines() if line.strip()]
+    reasons = [line.lstrip("✖ ").strip() for line in lines if line.startswith("✖")]
+    return (reasons or lines or [""])[-1][:240]
 
 
 def _delivery_progress(identifier,part,total,completed):
@@ -209,6 +256,7 @@ def process(env, dry_run=False):
                         _send_item(item)
                     except Exception as error:
                         _finish(item["id"], status="needs_review", review_reason="delivery_unconfirmed",
+                                review_detail=str(error) if isinstance(error, StatusDeliveryError) else "",
                                 review_at=int(time.time()))
                         print("WhatsApp Status %s needs review after an unconfirmed send (%s)."
                               % (item["id"], type(error).__name__), flush=True)

@@ -143,11 +143,12 @@ services:
     container_name: pm-evolution-api
     logging: *logging
     restart: unless-stopped
+    # baileys-pairing.js backports Baileys 7.2.0's companion_reg_refresh fix (new devices could not link).
     # The image's own entrypoint, preceded by the status patches (README Gotcha #14) and the manager-logo fix
     # (its logo URLs 404 upstream), with node
     # exec'd directly instead of through `npm run start:prod` (one idle process less). The patches
     # always exit 0, so Evolution boots even if one can't apply. tini (init) passes `docker stop` on.
-    entrypoint: ["/bin/bash", "-c", "node /pm-patches/status-receipts.js; node /pm-patches/interactive-replies.js; node /pm-patches/manager-logo.js; . ./Docker/scripts/deploy_database.sh && exec node dist/main"]
+    entrypoint: ["/bin/bash", "-c", "node /pm-patches/baileys-pairing.js; node /pm-patches/status-receipts.js; node /pm-patches/interactive-replies.js; node /pm-patches/manager-logo.js; . ./Docker/scripts/deploy_database.sh && exec node dist/main"]
     init: true
     depends_on:
       postgres:

@@ -27,7 +27,10 @@ function patch(source){
 }
 if(require.main===module){
   const file=process.env.PM_INTERACTIVE_PATCH_FILE || '/evolution/dist/main.js';
-  try{const original=fs.readFileSync(file,'utf8'),result=patch(original);if(result!==original)fs.writeFileSync(file,result);console.log('pm-interactive-replies: ready');}
+  try{const original=fs.readFileSync(file,'utf8');
+    // Evolution 2.4+ ships the native_flow relay itself; nothing to backport.
+    if(!original.includes(MARK)&&original.includes('name:"mixed"')){console.log('pm-interactive-replies: native in this Evolution version');return;}
+    const result=patch(original);if(result!==original)fs.writeFileSync(file,result);console.log('pm-interactive-replies: ready');}
   catch(error){console.warn('pm-interactive-replies: skipped; unsupported provider format. Text commands remain available.');}
 }
 module.exports={patch};

@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.1]
+
+- WhatsApp linking works again. WhatsApp's July 2026 `companion_reg_refresh` step made new devices fail with “Couldn't link device”; PostForge now backports the Baileys 7.2.0 fix into Evolution API 2.3.7 (`patches/evolution/baileys-pairing.js`). The QR in the WhatsApp window refreshes live, so scanning the renewed code completes the link.
+- Evolution stays on 2.3: Evolution 2.4 and later require activating a free Evolution account. The Updates window and the help explain this.
+- A WhatsApp Status that can't be delivered is held with its reason on the dashboard, with **Send again** and **Discard**; the section opens itself when a Status needs a decision. PostForge still never resends on its own.
+- Unlinking WhatsApp no longer loses the “all contacts” Status audience when Evolution has to remove the instance: the same number gets it back when it links again, and another number never inherits it.
+- Notifications: one area aligned with the page. Each notice has an icon and a dismiss button; a condition (Postiz unavailable, public access) updates in place, clears when it resolves and offers its fix as a button; success notes fade; screen readers hear them politely.
+- The “Postiz is unavailable” notice clears by itself once services finish starting.
+- Posts that failed to publish show **Not published** instead of “Needs review”; upcoming workflow steps are readable (4.5:1); the WhatsApp window is titled by its link state.
+- The interactive-replies patch recognises Evolution versions that support native buttons.
+
 ## [2.0.0]
 
 First stable release of the cross-platform desktop app. Includes everything from 2.0.0-rc.1 to rc.51, plus:

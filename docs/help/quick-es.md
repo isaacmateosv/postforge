@@ -64,6 +64,12 @@ Abre **WhatsApp** para ver la conexión o escanear el QR con el teléfono autori
 
 La ventana muestra la cuenta vinculada (nombre de perfil y número). **Desvincular este teléfono** la cierra en PostForge para que vincules el mismo u otro número con **Obtener / renovar QR**. Los borradores, Postiz y las redes no cambian; el ingreso por WhatsApp y los Estados se pausan hasta vincular un teléfono otra vez.
 
+El QR en pantalla se renueva solo. Si el teléfono dice “No se pudo vincular el dispositivo”, toca OK y vuelve a escanear el QR renovado. Cuando el mismo número se vincula otra vez, conserva su audiencia de Estados; otro número empieza con sus propios contactos.
+
+Si un Estado no se puede entregar, el panel lo detiene y explica por qué. Elige **Enviar de nuevo** o **Descartar**. PostForge nunca reenvía un Estado por su cuenta, porque un envío interrumpido pudo haber llegado ya a algunos contactos.
+
+WhatsApp funciona con Evolution API 2.3 y la corrección de vinculación de PostForge. Evolution 2.4 y posteriores exigen activar una cuenta gratuita de Evolution; por eso PostForge se mantiene en 2.3, que no necesita cuenta.
+
 **Para publicar desde WhatsApp:** mantén los servicios de publicación en ejecución, abre tu propio chat en el teléfono vinculado (tu nombre o “Envíate un mensaje”), envía primero la foto o el video (hasta 10 minutos antes) y luego un mensaje que nombre una red y una hora. También sirven las notas de voz. PostForge responde en ese chat; nunca lee mensajes de otras personas.
 
 Envía los archivos y una solicitud a tu chat contigo mismo mientras los servicios estén activos. Sé explícito:

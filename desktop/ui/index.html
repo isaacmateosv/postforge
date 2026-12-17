@@ -23,7 +23,7 @@
   </div>
 </header>
 <nav id="steps" aria-label="Workflow"></nav>
-<div id="notice" role="status" hidden></div>
+<div id="notices" role="region" aria-live="polite" hidden></div>
 <div id="baking-visual" role="status" aria-live="polite" hidden>
 <svg viewBox="0 0 96 76" aria-hidden="true">
 <g class="mix-whisk"><path d="M66 7 47 35 M70 10 51 38 M48 32C29 30 30 51 42 50C54 49 58 36 48 32Z M48 32C37 35 34 47 42 50 M48 32C49 40 46 47 42 50"/></g>
@@ -42,7 +42,6 @@
 </svg><div><strong id="sending-title"></strong><span id="sending-step"></span></div>
 </div>
 <main>
-<button id="public-access-warning" class="callout" hidden></button>
 <section id="home" class="page">
   <div class="home-banner"><div><span class="eyebrow" data-en="YOUR PUBLISHING SPACE" data-es="TU ESPACIO DE PUBLICACIÓN"></span><h2 data-en="Good ideas deserve a clear plan." data-es="Las buenas ideas merecen un buen plan."></h2><p data-en="Everything you are preparing, in one place." data-es="Todo lo que estás preparando, en un solo lugar."></p></div><button id="start-post" class="primary" data-en="＋ New post" data-es="＋ Nueva publicación"></button></div>
   <div id="health" class="health-row" aria-live="polite"></div>
@@ -242,7 +241,7 @@
 <dialog hidden role="dialog" id="whatsapp-settings" aria-labelledby="whatsapp-title">
 <h2 id="whatsapp-title" data-en="Connect WhatsApp" data-es="Conecta WhatsApp"></h2>
 <div id="wa-state" class="callout" role="status"></div>
-<p id="wa-pair-help" data-en="On your phone: WhatsApp → Settings → Linked devices → Link a device. Scan the QR here. An existing working session is kept." data-es="En tu teléfono: WhatsApp → Ajustes → Dispositivos vinculados → Vincular un dispositivo. Escanea el QR aquí. Se conserva una sesión que ya funciona."></p>
+<p id="wa-pair-help" data-en="On your phone: WhatsApp → Settings → Linked devices → Link a device. Scan the QR here. If the phone says “Couldn't link device”, tap OK and scan the refreshed QR again. An existing working session is kept." data-es="En tu teléfono: WhatsApp → Ajustes → Dispositivos vinculados → Vincular un dispositivo. Escanea el QR aquí. Si el teléfono dice “No se pudo vincular el dispositivo”, toca OK y vuelve a escanear el QR renovado. Se conserva una sesión que ya funciona."></p>
 <img id="wa-qr" alt="WhatsApp pairing QR" hidden><div id="wa-feedback" role="status"></div>
 <details id="wa-howto" class="audience-settings" open><summary data-en="How to post from WhatsApp" data-es="Cómo publicar desde WhatsApp"></summary>
 <ol class="access-steps">

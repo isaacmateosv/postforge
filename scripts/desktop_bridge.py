@@ -63,7 +63,11 @@ def dispatch(operation, payload):
         if not result["connected"]:
             raise pmlib.PMError("WhatsApp is not linked yet.")
         outcome = subprocess.run([sys.executable, str(ROOT / "scripts/lib/wa_settings.py")], capture_output=True, timeout=25)
-        return dict(result, receipts_ready=outcome.returncode == 0)
+        try:
+            restored = desktop_status.restore_audience(env, result.get("number", ""))
+        except (pmlib.PMError, OSError, ValueError):
+            restored = None  # the kept audience stays on disk for the next link to retry
+        return dict(result, receipts_ready=outcome.returncode == 0, audience_restored=restored)
     if operation in ("dashboard", "whatsapp_state", "whatsapp_connect"):
         import desktop_status
         return desktop_status.dashboard(env) if operation == "dashboard" else desktop_status.whatsapp(env, connect=operation == "whatsapp_connect")
@@ -104,6 +108,20 @@ def dispatch(operation, payload):
         if not identifier:
             raise pmlib.PMError("This Status is no longer waiting for approval.")
         return {"approved": identifier}
+    if operation == "status_resolve":
+        import whatsapp_pending
+        action = payload.get("action")
+        if action == "retry":
+            import desktop_status
+            if not desktop_status.whatsapp(env)["connected"]:
+                raise pmlib.PMError("Connect WhatsApp before sending this Status again. / Vincula WhatsApp antes de volver a enviar este Estado.")
+        identifier = whatsapp_pending.resolve(payload.get("id"), action)
+        if not identifier:
+            raise pmlib.PMError("This Status is no longer waiting for review. / Este Estado ya no espera revisión.")
+        if action == "retry":
+            import host_agent
+            host_agent.start()
+        return {"resolved": identifier, "action": action}
     if operation.startswith("telegram_"):
         import telegram_settings
         if operation == "telegram_resume":

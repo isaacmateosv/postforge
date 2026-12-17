@@ -64,6 +64,12 @@ Open **WhatsApp** to see the connection or scan the QR with your authorized phon
 
 The window shows the linked account (profile name and number). **Unlink this phone** logs it out of PostForge so you can link the same or another number with **Get / refresh QR**. Drafts, Postiz and social accounts are not affected; WhatsApp intake and Status pause until a phone is linked again.
 
+The QR on screen refreshes by itself. If the phone says “Couldn't link device”, tap OK and scan the refreshed QR again. When the same number links again, it keeps its Status audience; another number starts with its own contacts.
+
+If a Status can't be delivered, the dashboard holds it and says why. Choose **Send again** or **Discard**. PostForge never resends a Status on its own, because an interrupted send may already have reached some contacts.
+
+WhatsApp runs on Evolution API 2.3 with PostForge's device-linking fix. Evolution 2.4 and later require activating a free Evolution account, so PostForge stays on 2.3, which needs no account.
+
 **To post from WhatsApp:** keep publishing services running, open your own chat on the linked phone (your name or “Message yourself”), send the photo or video first (up to 10 minutes before), then a message that names a network and a time. Voice notes work too. PostForge replies in that chat; messages to anyone else are never read.
 
 Send media and a request to your self-chat while services are running. Be explicit:

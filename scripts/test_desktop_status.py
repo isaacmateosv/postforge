@@ -194,4 +194,116 @@ class ConnectionHealthTests(unittest.TestCase):
         self.assertIn("='videoMessage'",query.call_args.args[0])
         with self.assertRaises(pmlib.PMError):desktop_status.receipts({},dict(period="7; DROP TABLE"))
 
+class HeldStatusTests(unittest.TestCase):
+    """A Status held after a failed or interrupted send: its reason, and the person's retry or discard."""
+    def queue(self, folder, **item):
+        import whatsapp_pending
+        base = {"id": "aabbcc112233", "status": "needs_review", "approved": True, "approval_source": "reviewed-direct-schedule",
+                "when": "2026-01-01T00:00:00Z", "review_reason": "delivery_unconfirmed", "review_detail": "synthetic",
+                "review_at": 1, "attempt_at": 1, "delivery_part": 1, "delivery_parts": 2, "completed_parts": 1}
+        base.update(item)
+        whatsapp_pending._write([base])
+        return whatsapp_pending
+
+    def test_failed_send_records_the_scripts_own_reason(self):
+        import subprocess, tempfile, whatsapp_pending
+        failure = subprocess.CalledProcessError(2, ["broadcast"], stderr="warning: skipped 1 entry\n✖ Audience 'all' resolved to zero valid recipients.\n")
+        item = {"id": "aabbcc112233", "status": "pending", "approved": True, "approval_source": "desktop-review", "when": "2026-01-01T00:00:00Z"}
+        with tempfile.TemporaryDirectory() as folder, \
+             patch.object(whatsapp_pending, "QUEUE_FILE", str(Path(folder)/"queue.json")), \
+             patch.object(pmlib, "ROOT", folder), patch.object(pmlib, "RUN_DIR", folder), \
+             patch.object(pmlib, "whatsapp_scratch", return_value=folder), \
+             patch.object(pmlib, "load_env", return_value={"WA_STATUS_AUDIENCE": "all"}), \
+             patch.object(whatsapp_pending.subprocess, "run", side_effect=failure), \
+             patch.object(whatsapp_pending.sys, "stderr"):
+            whatsapp_pending._write([item])
+            whatsapp_pending.process({})
+            held = whatsapp_pending._read()[0]
+        self.assertEqual(held["status"], "needs_review")
+        self.assertEqual(held["review_detail"], "Audience 'all' resolved to zero valid recipients.")
+
+    def test_retry_queues_the_status_again_without_the_old_attempt(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            import whatsapp_pending
+            with patch.object(whatsapp_pending, "QUEUE_FILE", str(Path(folder)/"queue.json")), \
+                 patch.object(pmlib, "ROOT", folder), patch.object(pmlib, "RUN_DIR", folder), \
+                 patch.object(whatsapp_pending, "_send_item") as send:
+                self.queue(folder)
+                self.assertEqual(whatsapp_pending.resolve("aabbcc112233", "retry"), "aabbcc112233")
+                item = whatsapp_pending._read()[0]
+                self.assertEqual((item["status"], item["approval_source"], item["retried_from"]), ("pending", "desktop-review", "delivery_unconfirmed"))
+                for key in ("review_reason", "review_detail", "completed_parts", "delivery_parts"):
+                    self.assertNotIn(key, item)
+                whatsapp_pending.process({})
+                send.assert_called_once()
+                self.assertEqual(whatsapp_pending._read()[0]["status"], "sent")
+                self.assertIsNone(whatsapp_pending.resolve("aabbcc112233", "retry"))
+
+    def test_discard_cancels_only_a_held_status(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            import whatsapp_pending
+            with patch.object(whatsapp_pending, "QUEUE_FILE", str(Path(folder)/"queue.json")), \
+                 patch.object(pmlib, "ROOT", folder):
+                self.queue(folder, status="pending")
+                self.assertIsNone(whatsapp_pending.resolve("aabbcc112233", "discard"))
+                self.queue(folder)
+                self.assertEqual(whatsapp_pending.resolve("aabbcc112233", "discard"), "aabbcc112233")
+                item = whatsapp_pending._read()[0]
+                self.assertEqual((item["status"], item["approved"]), ("cancelled", False))
+                with self.assertRaises(pmlib.PMError):
+                    whatsapp_pending.resolve("aabbcc112233", "send-everywhere")
+
+    def test_retry_requires_a_linked_whatsapp_before_any_queue_change(self):
+        import desktop_bridge
+        with patch.object(pmlib, "load_env", return_value={}), \
+             patch.object(desktop_status, "whatsapp", return_value={"connected": False}), \
+             patch("whatsapp_pending.resolve") as resolve, \
+             self.assertRaisesRegex(pmlib.PMError, "Connect WhatsApp"):
+            desktop_bridge.dispatch("status_resolve", {"id": "synthetic", "action": "retry"})
+        resolve.assert_not_called()
+
+class WhatsAppAudienceCarryoverTests(unittest.TestCase):
+    """Deleting the Evolution instance drops its contacts; only the same number gets them back."""
+    def setUp(self):
+        import tempfile
+        self.folder = tempfile.TemporaryDirectory(); self.addCleanup(self.folder.cleanup)
+        run_dir = patch.object(pmlib, 'RUN_DIR', self.folder.name); run_dir.start(); self.addCleanup(run_dir.stop)
+        self.kept = Path(self.folder.name) / desktop_status.AUDIENCE_CARRYOVER
+
+    def keep(self):
+        import json
+        snapshot = {'owner': '593900000001:7@s.whatsapp.net', 'contacts': [{'jid': '593900000002@s.whatsapp.net', 'name': "O'Neil"}]}
+        with patch.object(pmlib, 'psql', return_value=[[json.dumps(snapshot)]]):
+            self.assertEqual(desktop_status.keep_audience({}), 1)
+
+    def test_unlink_fallback_keeps_the_audience_privately_before_deleting(self):
+        import json, stat
+        calls = []
+        def http(method, url, *args, **kwargs):
+            calls.append(url.rsplit('/', 2)[-2]); return (400, {}) if 'logout' in url else (200, {})
+        snapshot = {'owner': '593900000001@s.whatsapp.net', 'contacts': [{'jid': '593900000002@s.whatsapp.net', 'name': 'Synthetic'}]}
+        with patch.object(pmlib, 'http', side_effect=http), patch.object(pmlib, 'psql', return_value=[[json.dumps(snapshot)]]), \
+             patch('operation_guard.assert_idle'), patch.object(desktop_status, 'whatsapp', return_value={'connected': False}):
+            desktop_status.whatsapp_logout({}, {'confirmed': True})
+        self.assertEqual(calls, ['logout', 'delete'])
+        self.assertEqual(json.loads(self.kept.read_text())['owner'], '593900000001')
+        self.assertEqual(stat.S_IMODE(self.kept.stat().st_mode), 0o600)
+
+    def test_same_number_gets_its_audience_back_once(self):
+        self.keep()
+        with patch.object(pmlib, 'psql', return_value=[['1']]) as psql:
+            self.assertEqual(desktop_status.restore_audience({}, '+593 900 000 001'), 1)
+        sql = psql.call_args.args[0]
+        self.assertIn("O''Neil", sql); self.assertIn('ON CONFLICT DO NOTHING', sql)
+        self.assertFalse(self.kept.exists())
+
+    def test_another_number_never_inherits_the_audience(self):
+        self.keep()
+        with patch.object(pmlib, 'psql') as psql:
+            self.assertEqual(desktop_status.restore_audience({}, '+593900000009'), 0)
+        psql.assert_not_called()
+        self.assertFalse(self.kept.exists())
+
 if __name__ == '__main__':unittest.main()

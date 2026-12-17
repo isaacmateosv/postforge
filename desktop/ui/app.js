@@ -54,7 +54,9 @@ function localize() {
   document.documentElement.lang = state.language === "es" ? "es-EC" : "en";
   $("language").value = state.language;
   $("language").setAttribute("aria-label", text("Language", "Idioma"));
+  $("notices").setAttribute("aria-label", text("Notifications", "Notificaciones"));
   document.querySelectorAll("[data-en]").forEach(node => node.textContent = node.dataset[state.language]);
+  renderNotices();
   Object.entries(labels).forEach(([id, values]) => $(id).textContent = values[state.language === "es" ? 1 : 0]);
   $("body-label").textContent = text("Your message or idea", "Tu mensaje o idea");
   $("body").placeholder = text("What would you like to share?", "¿Qué quieres compartir?");
@@ -118,10 +120,75 @@ function showPage(page) {
 
 const openDialog = id => window.PostForgeDialogs.open(id);
 
-function notice(message = "", busy = false) {
-  $("notice").textContent = message;
-  $("notice").hidden = !message;
-  $("notice").classList.toggle("busy", busy);
+// Notifications share one area under the steps. Each notice has a key: a repeated condition updates
+// its notice in place and clears it once resolved. Warnings and errors stay until dismissed (a
+// dismissed condition returns only if it changes), busy notices end with their task and success
+// notes fade after a few seconds. Messages may be functions so they follow a language change.
+const notices = new Map(), dismissedNotices = new Map();
+const noticeIcons = {
+  error: '<circle cx="8" cy="8" r="6.4"/><path d="M5.7 5.7l4.6 4.6M10.3 5.7l-4.6 4.6"/>',
+  warning: '<path d="M8 2.2 14.4 13.4H1.6Z"/><path d="M8 6.5v3.1M8 11.3v.2"/>',
+  success: '<circle cx="8" cy="8" r="6.4"/><path d="m5.2 8.2 1.9 1.9 3.8-4"/>'
+};
+const noticeText = value => typeof value === "function" ? value() : value;
+function showNotice(key, spec = null) {
+  clearTimeout(notices.get(key)?.timer);
+  const message = spec && noticeText(spec.message);
+  if (!message) { notices.delete(key); dismissedNotices.delete(key); }
+  else if (spec.condition && dismissedNotices.get(key) === message) notices.delete(key);
+  else notices.set(key, {kind: "warning", ...spec});
+  renderNotice(key);
+}
+function fadeNotice(key, delay) {
+  const entry = notices.get(key);
+  if (entry?.kind !== "success") return;
+  clearTimeout(entry.timer);
+  entry.timer = setTimeout(() => showNotice(key), delay);
+}
+function renderNotice(key) {
+  const area = $("notices"), entry = notices.get(key);
+  let node = [...area.children].find(child => child.dataset.notice === key);
+  if (!entry) { node?.remove(); area.hidden = !area.children.length; return; }
+  if (!node) {
+    node = document.createElement("div");
+    node.dataset.notice = key;
+    const hold = () => clearTimeout(notices.get(key)?.timer), release = () => fadeNotice(key, 3000);
+    node.addEventListener("mouseenter", hold); node.addEventListener("focusin", hold);
+    node.addEventListener("mouseleave", release); node.addEventListener("focusout", release);
+    area.append(node);
+  }
+  node.className = "notice " + entry.kind;
+  const icon = document.createElement("span");
+  icon.className = entry.kind === "busy" ? "spinner" : "notice-icon";
+  icon.setAttribute("aria-hidden", "true");
+  if (entry.kind !== "busy") icon.innerHTML = '<svg viewBox="0 0 16 16">' + noticeIcons[entry.kind] + "</svg>";
+  const body = document.createElement("p");
+  body.textContent = noticeText(entry.message);
+  node.replaceChildren(icon, body);
+  if (entry.action) {
+    const action = document.createElement("button");
+    action.textContent = noticeText(entry.actionLabel);
+    action.onclick = () => Promise.resolve().then(entry.action).catch(error => notice(friendlyError(error), "error"));
+    node.append(action);
+  }
+  if (entry.kind !== "busy") {
+    const close = document.createElement("button");
+    close.className = "notice-close";
+    close.setAttribute("aria-label", text("Dismiss notification", "Descartar notificación"));
+    close.textContent = "×";
+    close.onclick = () => {
+      if (entry.condition) dismissedNotices.set(key, noticeText(entry.message));
+      clearTimeout(entry.timer); notices.delete(key); renderNotice(key);
+    };
+    node.append(close);
+  }
+  fadeNotice(key, entry.timeout || 6000);
+  area.hidden = false;
+}
+function renderNotices() { for (const key of notices.keys()) renderNotice(key); }
+// The general notice, for validation and task results: kind is true (busy), "warning", "error" or "success".
+function notice(message = "", kind = "warning") {
+  showNotice("general", message ? {message, kind: kind === true ? "busy" : kind || "warning"} : null);
 }
 
 async function engine(operation, payload = {}) {
@@ -156,7 +223,7 @@ async function work(message, action, visual=false) {
     await action();
     notice();
   } catch (error) {
-    notice(text("Please review this before continuing.\n", "Revisa esto antes de continuar.\n") + friendlyError(error));
+    notice(text("Please review this before continuing.\n", "Revisa esto antes de continuar.\n") + friendlyError(error), "error");
   } finally {
     $("baking-visual").hidden = true;
     sendingVisual(false);
@@ -210,7 +277,7 @@ function delivery() {
     return;
   }
   if (!state.options) {
-    notice(text("Start local services first. Settings includes advanced recovery.", "Primero enciende los servicios locales. Ajustes incluye la recuperación avanzada."));
+    showNotice("general", {message: text("Start local services first.", "Primero enciende los servicios locales."), action: servicesOpen, actionLabel: () => text("Open services", "Abrir servicios")});
     return;
   }
   $("text-warning").hidden = state.media.length > 0;
@@ -552,14 +619,19 @@ function renderDashboard() {
   const statusItems = data.status_items || [];
   $("status-card").hidden = false;
   const sending=statusItems.filter(item=>item.status==="sending").length;
-  $("status-count").textContent = " · " + statusItems.length + text(" items", " estados")+(sending?" · "+sending+text(" sending"," en envío"):"");
+  const attention=statusItems.filter(item=>item.status==="needs_review" || (item.status==="pending" && !item.approved)).length;
+  $("status-count").textContent = " · " + statusItems.length + (statusItems.length === 1 ? text(" item", " estado") : text(" items", " estados"))+(sending?" · "+sending+text(" sending"," en envío"):"")
+    +(attention?" · "+attention+(attention===1?text(" needs your decision"," espera tu decisión"):text(" need your decision"," esperan tu decisión")):"");
+  // Open the section when a Status newly needs a decision; after that the person's choice stands.
+  if (attention && !state.statusAttention) $("status-card").open = true;
+  state.statusAttention = attention;
   $("dashboard-status").replaceChildren();
   for (const item of statusItems) {
     const row = document.createElement("article"); row.className = "post-row";
     const content = document.createElement("div");
     const title = document.createElement("strong"); title.textContent = item.caption.slice(0,120) || text("Media Status", "Estado con archivos");
     const note = document.createElement("p"); note.textContent = momentLabel(item.when) + " · " + (item.status === "needs_review"
-      ? text("Delivery needs review · automatic retry is held", "Revisa la entrega · el reintento automático está detenido")
+      ? text("Held for your review · ", "Detenido para tu revisión · ") + heldReason(item)
       : item.status === "sending" ? (item.delivery_parts ? text("Sending part ","Enviando parte ")+item.delivery_part+text(" of "," de ")+item.delivery_parts : text("Sending to audience","Enviando a la audiencia"))+text(" · large audiences can take several minutes"," · las audiencias grandes pueden tardar varios minutos") : item.approved ? text("Approved · waiting for delivery", "Aprobado · esperando el envío") : text("Awaiting your approval", "Espera tu aprobación"));
     const audience=document.createElement("small");audience.textContent=item.audience==="test" ? text("Selected contacts: ","Contactos seleccionados: ")+item.recipient_count : text("Audience: all contacts","Audiencia: todos los contactos");
     content.append(title,note,audience); row.append(content);
@@ -573,6 +645,7 @@ function renderDashboard() {
       };
       row.append(approve);
     }
+    if (item.status === "needs_review") row.append(heldActions(item));
     $("dashboard-status").append(row);
   }
   $("dashboard-posts").replaceChildren();
@@ -588,7 +661,7 @@ function renderDashboard() {
   for (const post of list) {
     const row = document.createElement("article"); row.className = "post-row";
     const badge = document.createElement("span"); badge.className = "post-badge " + post.state.toLowerCase();
-    badge.textContent = post.state === "DRAFT" ? text("Draft", "Borrador") : post.state === "QUEUE" ? text("Scheduled", "Programada") : text("Needs review", "Por revisar");
+    badge.textContent = post.state === "DRAFT" ? text("Draft", "Borrador") : post.state === "QUEUE" ? text("Scheduled", "Programada") : text("Not published", "No publicada");
     const content = document.createElement("div");
     const heading = document.createElement("strong");
     const names = {facebook:"Facebook",instagram:"Instagram","instagram-standalone":"Instagram",threads:"Threads",youtube:"YouTube",tiktok:"TikTok"};
@@ -597,6 +670,39 @@ function renderDashboard() {
     const date = document.createElement("small"); date.textContent = momentLabel(post.at);
     content.append(heading,caption,date); row.append(badge,content); $("dashboard-posts").append(row);
   }
+}
+
+// A Status is held when its delivery failed or was interrupted. Automatic retry stays off, since an
+// unconfirmed send may have reached some contacts; the person decides to send it again or discard it.
+const nothingSent = item => /zero valid recipients/i.test(item.review_detail || "");
+function heldReason(item) {
+  if (nothingSent(item)) return text("nothing was sent: the WhatsApp contact list was empty", "no se envió nada: la lista de contactos de WhatsApp estaba vacía");
+  if (item.review_reason === "send_interrupted") return text("sending was interrupted; some contacts may already have it", "el envío se interrumpió; algunos contactos quizá ya lo tienen");
+  return item.review_detail ? text("delivery failed: ", "la entrega falló: ") + item.review_detail : text("delivery could not be confirmed", "no se pudo confirmar la entrega");
+}
+function heldActions(item) {
+  const actions = document.createElement("div"); actions.className = "row-actions";
+  const retry = document.createElement("button"); retry.textContent = text("Send again", "Enviar de nuevo");
+  const discard = document.createElement("button"); discard.textContent = text("Discard", "Descartar");
+  retry.onclick = async () => {
+    const note = (item.caption.slice(0, 160) || text("Media Status", "Estado con archivos")) + "\n\n"
+      + (item.audience === "test" ? text("Selected contacts: ", "Contactos seleccionados: ") + item.recipient_count : text("Audience: all contacts", "Audiencia: todos los contactos"))
+      + text("\nIt sends within a minute.", "\nSe enviará en menos de un minuto.")
+      + (nothingSent(item) ? "" : text("\nIf part of it already reached people, they may see it twice.", "\nSi una parte ya llegó a algunas personas, podrían verlo dos veces."));
+    if (!await modal(text("Send this WhatsApp Status again?", "¿Enviar de nuevo este Estado de WhatsApp?"), note, text("Send again", "Enviar de nuevo"))) return;
+    let queued = false;
+    await work(text("Queueing the Status again", "Volviendo a poner el Estado en cola"), async () => { await engine("status_resolve", {id: item.id, action: "retry"}); queued = true; await refreshDashboard(true); });
+    if (queued) notice(text("Status queued · it sends within a minute", "Estado en cola · se enviará en menos de un minuto"), "success");
+  };
+  discard.onclick = async () => {
+    if (!await modal(text("Discard this WhatsApp Status?", "¿Descartar este Estado de WhatsApp?"),
+      text("It won't be sent. Your posts on the other networks are not affected.", "No se enviará. Tus publicaciones en las otras redes no cambian."), text("Discard", "Descartar"))) return;
+    let removed = false;
+    await work(text("Discarding the Status", "Descartando el Estado"), async () => { await engine("status_resolve", {id: item.id, action: "discard"}); removed = true; await refreshDashboard(true); });
+    if (removed) notice(text("Status discarded", "Estado descartado"), "success");
+  };
+  actions.append(retry, discard);
+  return actions;
 }
 
 async function refreshDashboard(force=false) {
@@ -610,6 +716,8 @@ async function refreshDashboard(force=false) {
     checkPublicAccess();
     updateTray();
     if (changed || force) { renderDashboard(); if (state.options) renderDestinations(); }
+    // Services may come up after launch (Docker auto-start, tray, CLI); clear the stale startup notice.
+    if (!state.options) loadOptions();
   }
   catch (error) { $("dashboard-posts").textContent = text("Local services are unavailable. Open Settings for recovery.", "Los servicios locales no están disponibles. Abre Ajustes para recuperarlos."); }
   finally { state.dashboardPending = false; }
@@ -632,10 +740,15 @@ async function waState() {
   if (waChecking || !$("whatsapp-settings").open) return;
   waChecking = true;
   try {
-    const result = await engine("whatsapp_state");
+    // While a QR is on screen, fetch the current one: Evolution replaces it every ~45 s, and since
+    // July 2026 WhatsApp's companion_reg_refresh re-renders it after the first scan (scan it again).
+    const showingQR = waHadQR && !$("wa-qr").hidden;
+    const result = await engine(showingQR ? "whatsapp_connect" : "whatsapp_state");
+    if (showingQR && result.qr && $("wa-qr").getAttribute("src") !== result.qr) $("wa-qr").src = result.qr;
     const who=[result.profile_name,result.number].filter(Boolean).join(" · ");
     $("wa-state").textContent = result.connected ? text("✓ Connected","✓ Conectado")+(who?" · "+who:"") : text("○ Not linked · get a QR and scan it with the phone","○ Sin vincular · obtén un QR y escanéalo con el teléfono");
     $("wa-state").classList.toggle("connected", result.connected);
+    $("whatsapp-title").textContent = result.connected ? "WhatsApp" : text("Connect WhatsApp", "Conecta WhatsApp");
     $("wa-refresh").hidden = result.connected;
     $("wa-logout").hidden = !result.connected;
     $("wa-pair-help").hidden = !!result.connected;
@@ -823,15 +936,17 @@ async function loadOptions() {
     if(!$("post-at").value)$("post-at").value = pieces + "T09:00";
     state.defaultsLoaded=true;
     renderDestinations();
-    notice();
+    showNotice("postiz");
   } catch (error) {
     state.options = null;
-    notice(text("Postiz is unavailable. Start local services and refresh. Settings includes advanced recovery if needed.", "Postiz no está disponible. Enciende los servicios locales y actualiza. Ajustes incluye la recuperación avanzada si la necesitas."));
+    showNotice("postiz", {condition: true, message: () => text("Postiz is unavailable. Start local services; this notice clears once Postiz responds.",
+      "Postiz no está disponible. Enciende los servicios locales; este aviso desaparece cuando Postiz responda."),
+      action: servicesOpen, actionLabel: () => text("Open services", "Abrir servicios")});
   }
 }
 
 function bind(id, action) {
-  $(id).onclick = () => Promise.resolve().then(action).catch(error => notice(String(error)));
+  $(id).onclick = () => Promise.resolve().then(action).catch(error => notice(friendlyError(error), "error"));
 }
 
 $("language").onchange = () => {
@@ -1052,7 +1167,7 @@ async function requirementsOpen(automatic=false) {
     $("requirements-feedback").textContent=result.ready_for_restore ? text("Ready to inspect and restore your backup.","Listo para revisar y restaurar tu respaldo.") : result.ready_for_inspection ? text("You can inspect a backup. Complete the requirements below before restoring.","Puedes revisar un respaldo. Completa los requisitos de abajo antes de restaurar.") : text("Complete Python/OpenSSL setup before opening a backup.","Completa la instalación de Python/OpenSSL antes de abrir un respaldo.");
     if(result.runtime_error) $("requirements-feedback").textContent=friendlyError(result.runtime_error);
     $("requirements-restore").disabled=!result.ready_for_inspection;
-  } catch(error) {if(!automatic) $("requirements-feedback").textContent=friendlyError(error);else notice(friendlyError(error));}
+  } catch(error) {if(!automatic) $("requirements-feedback").textContent=friendlyError(error);else notice(friendlyError(error),"error");}
 }
 bind("requirements-open",()=>fromSettings(()=>requirementsOpen()));bind("requirements-retry",()=>requirementsOpen());
 bind("requirements-close",()=>$("requirements-dialog").close());
@@ -1091,7 +1206,10 @@ async function checkUpdates(manual=false) {
       $("updates-services").hidden=!services;$("updates-releases").hidden=!serviceUpdate;
       if(services){
         let message=text("Service images are pinned to the versions tested with PostForge. Upstream releases are not installed automatically.","Las imágenes de los servicios están fijadas en versiones probadas con PostForge. Las versiones nuevas de los proveedores no se instalan automáticamente.");
-        if(services.evolution)message+="\nEvolution: "+services.evolution.installed+" → "+services.evolution.latest;
+        const evolution=services.evolution;
+        if(evolution)message+="\nEvolution: "+evolution.installed+(evolution.update_available?" → "+evolution.latest:text(" (current)"," (actual)"))
+          +"\n"+text("WhatsApp runs on Evolution 2.3 with PostForge's device-linking fix. Evolution 2.4 and later require activating a free Evolution account, so PostForge stays on 2.3, which needs no account.",
+            "WhatsApp funciona con Evolution 2.3 y la corrección de vinculación de PostForge. Evolution 2.4 y posteriores exigen activar una cuenta gratuita de Evolution; por eso PostForge se mantiene en 2.3, que no necesita cuenta.");
         if(serviceUpdate)message+="\n"+text("Review a compatible PostForge release before changing service versions.","Revisa una versión compatible de PostForge antes de cambiar las versiones de los servicios.");
         $("updates-services").textContent=message;
       }
@@ -1270,7 +1388,7 @@ if (window.__TAURI__?.event) {
       else if(action==="settings") openDialog("app-settings");
       else if(action==="help") await help();
       else if(action==="about") await showAbout();
-    } catch(error) {notice(friendlyError(error));}
+    } catch(error) {notice(friendlyError(error),"error");}
   });
   window.__TAURI__.event.listen("postforge-tray-refresh",updateTray);
 }
@@ -1465,11 +1583,20 @@ $("network-dialog").addEventListener("cancel",event=>{if(state.networkBusy)event
 async function checkPublicAccess(){
   if(state.networkBusy || state.publicCheckPending)return;
   state.publicCheckPending=true;
-  try{const result=await engine("network_status");if(!renderNetworkStatus(result))return;const warning=$("public-access-warning");const stale=reviewNeedsNetworkRefresh(current()?.plan,result);warning.hidden=result.reachable && !result.needs_sync && !stale;warning.textContent=stale && !result.needs_sync?text("Public URL updated · your caption is kept; prepare a fresh review before posting","URL pública actualizada · se conserva tu texto; prepara una revisión nueva antes de publicar"):result.needs_sync?text("Public URL changed · open network settings to synchronize","La URL pública cambió · abre los ajustes de red para sincronizar"):text("Public access could not be verified · check network settings before publishing","No se pudo verificar el acceso público · revisa los ajustes de red antes de publicar");}
-  catch(error){$("public-access-warning").hidden=false;$("public-access-warning").textContent=text("Public access could not be checked · open network settings","No se pudo comprobar el acceso público · abre los ajustes de red");}
+  try{
+    const result=await engine("network_status");if(!renderNetworkStatus(result))return;
+    const stale=reviewNeedsNetworkRefresh(current()?.plan,result);
+    networkNotice(result.reachable && !result.needs_sync && !stale ? null
+      : stale && !result.needs_sync ? ()=>text("Public URL updated · your caption is kept; prepare a fresh review before posting","URL pública actualizada · se conserva tu texto; prepara una revisión nueva antes de publicar")
+      : result.needs_sync ? ()=>text("Public URL changed · synchronize it before publishing","La URL pública cambió · sincronízala antes de publicar")
+      : ()=>text("Public access could not be verified · check it before publishing","No se pudo verificar el acceso público · revísalo antes de publicar"));
+  }
+  catch(error){networkNotice(()=>text("Public access could not be checked","No se pudo comprobar el acceso público"));}
   finally{state.publicCheckPending=false;}
 }
-bind("public-access-warning",networkOpen);
+function networkNotice(message){
+  showNotice("network",message?{message,condition:true,action:networkOpen,actionLabel:()=>text("Network settings","Ajustes de red")}:null);
+}
 
 window.addEventListener("focus",()=>{if($("network-dialog").open && !state.networkBusy)networkCheck();});
 setInterval(()=>{if($("network-dialog").open && document.visibilityState==="visible" && document.hasFocus() && !state.networkBusy && !state.copyPending)networkCheck();},15000);
