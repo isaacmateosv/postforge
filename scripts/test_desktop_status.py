@@ -35,8 +35,9 @@ class DesktopStatusTests(unittest.TestCase):
             desktop_status.whatsapp_logout({}, {})
         replies = [(400, {}), (200, {}), (200, {'instance': {'state': 'close'}})]
         with patch.object(pmlib, 'http', side_effect=replies) as api, \
-             patch('operation_guard.assert_idle'):
+             patch('operation_guard.assert_idle'), patch.object(desktop_status, 'keep_audience') as keep:
             result = desktop_status.whatsapp_logout({'AUTHENTICATION_API_KEY': 'synthetic'}, {'confirmed': True})
+        keep.assert_called_once()
         self.assertFalse(result['connected'])
         urls = [call.args[1] for call in api.call_args_list]
         self.assertIn('/instance/logout/status-engine', urls[0])
@@ -289,7 +290,8 @@ class WhatsAppAudienceCarryoverTests(unittest.TestCase):
             desktop_status.whatsapp_logout({}, {'confirmed': True})
         self.assertEqual(calls, ['logout', 'delete'])
         self.assertEqual(json.loads(self.kept.read_text())['owner'], '593900000001')
-        self.assertEqual(stat.S_IMODE(self.kept.stat().st_mode), 0o600)
+        if sys.platform != 'win32':  # Windows has no POSIX owner-only mode bits
+            self.assertEqual(stat.S_IMODE(self.kept.stat().st_mode), 0o600)
 
     def test_same_number_gets_its_audience_back_once(self):
         self.keep()
