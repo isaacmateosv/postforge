@@ -26,7 +26,7 @@ The client bundles public runtime code and prepares a private installation. It d
 | Tool | Purpose |
 |---|---|
 | Python 3.9+ | Shared planner and backup helper; Windows uses `py -3` |
-| OpenSSL | Authenticated encrypted backup inspection/export/restore |
+| Backup encryption | Built into the app (OpenSSL-compatible format); command-line backups outside the app use OpenSSL |
 | Docker + Compose | Postiz, databases, scheduler, Evolution and gateway |
 | FFmpeg + ffprobe | Video validation, previews and derived media |
 | Ollama + installed model | Optional local caption generation; exact text works without it |

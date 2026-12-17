@@ -40,7 +40,7 @@ Carry the resulting folder privately. Install its package on the destination and
 **Backup & Move → Restore**. The passphrase cannot be recovered.
 
 Backups include encrypted credentials, Postiz data/media and the exact release installer/checksum.
-They exclude WhatsApp session and Redis state; link WhatsApp on the destination by QR.
+They exclude WhatsApp session and Redis state; link WhatsApp on the destination by QR. They keep the Status audience's contacts, which return when the same phone is linked.
 Use one active machine for the same tunnel and account workflow during cutover.
 
 ## Operations

@@ -13,10 +13,17 @@ from urllib.parse import quote
 import pmlib
 
 
+def activation_required(code, body):
+    """Evolution 2.4+ answers its API with LICENSE_REQUIRED until its free account is activated."""
+    return code in (402, 403, 503) and 'LICENSE_REQUIRED' in (body if isinstance(body, str) else json.dumps(body))
+
+
 def whatsapp(env, connect=False):
     instance = quote(env.get('WA_INSTANCE', 'status-engine'), safe='')
     headers = {'apikey': env.get('AUTHENTICATION_API_KEY', '')}
     code, body = pmlib.http('GET', 'http://localhost:8080/instance/connectionState/' + instance, headers, timeout=4)
+    if activation_required(code, body):
+        return {'connected': False, 'state': 'activation_required'}
     state = (body.get('instance') or {}).get('state') if isinstance(body, dict) else None
     if state == 'open':
         return dict({'connected': True, 'state': 'open'}, **whatsapp_identity(env, instance, headers))
@@ -87,7 +94,8 @@ def _instance_name(env):
     return "'" + env.get('WA_INSTANCE', 'status-engine').replace("'", "''") + "'"
 
 
-def keep_audience(env):
+def audience_snapshot(env):
+    """The linked number and its WhatsApp contacts (the "all contacts" Status audience), or {}."""
     rows = pmlib.psql(
         "SELECT json_build_object('owner', i.\"ownerJid\", 'contacts', coalesce((SELECT json_agg(json_build_object("
         "'jid', c.\"remoteJid\", 'name', c.\"pushName\")) FROM evolution.\"Contact\" c WHERE c.\"instanceId\"=i.id "
@@ -95,12 +103,34 @@ def keep_audience(env):
         "FROM evolution.\"Instance\" i WHERE i.name=" + _instance_name(env), env)
     kept = json.loads(rows[0][0]) if rows and rows[0] else {}
     if not _digits(kept.get('owner')) or not kept.get('contacts'):
-        return 0
+        return {}
+    return {'owner': _digits(kept['owner']), 'contacts': kept['contacts']}
+
+
+def valid_audience(kept):
+    """A carried audience as stored in a backup, reduced to a number and contact JIDs; None if unusable."""
+    if not isinstance(kept, dict) or not re.fullmatch(r'[0-9]{6,15}', str(kept.get('owner') or '')):
+        return None
+    contacts = kept.get('contacts')
+    if not isinstance(contacts, list) or len(contacts) > 200000:
+        return None
+    clean = [{'jid': item['jid'], 'name': item['name'][:200] if isinstance(item.get('name'), str) else None}
+             for item in contacts if isinstance(item, dict) and isinstance(item.get('jid'), str)
+             and re.fullmatch(r'[0-9]{5,20}@s\.whatsapp\.net', item['jid'])]
+    return {'owner': kept['owner'], 'contacts': clean} if clean else None
+
+
+def save_carryover(kept):
     path = Path(pmlib.RUN_DIR) / AUDIENCE_CARRYOVER
     path.parent.mkdir(parents=True, exist_ok=True)
     with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as handle:
-        json.dump({'owner': _digits(kept['owner']), 'contacts': kept['contacts']}, handle)
+        json.dump(kept, handle)
     return len(kept['contacts'])
+
+
+def keep_audience(env):
+    kept = audience_snapshot(env)
+    return save_carryover(kept) if kept else 0
 
 
 def restore_audience(env, number):
@@ -124,6 +154,18 @@ def restore_audience(env, number):
         "SELECT count(*) FROM added", env)
     path.unlink(missing_ok=True)
     return int(rows[0][0]) if rows and rows[0] else 0
+
+
+def restore_audience_now(env):
+    """After a backup restore where the kept number is already linked: add its contacts right away."""
+    path = Path(pmlib.RUN_DIR) / AUDIENCE_CARRYOVER
+    try:
+        kept = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return 0
+    rows = pmlib.psql('SELECT "ownerJid" FROM evolution."Instance" WHERE name=' + _instance_name(env), env)
+    owner = _digits(rows[0][0]) if rows and rows[0] else ''
+    return restore_audience(env, owner) if owner and owner == kept.get('owner') else 0
 
 
 def dashboard(env):

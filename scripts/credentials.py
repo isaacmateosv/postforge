@@ -13,6 +13,7 @@ passes it in the PM_PASSPHRASE environment variable (read once, then removed).
 import argparse
 import getpass
 import os
+import secrets
 import sqlite3
 import subprocess
 import tempfile
@@ -23,13 +24,33 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENV = os.path.join(ROOT, ".env")
 
 
-def run_openssl(args, password, input_path, output_path):
+def builtin_encryption():
+    """The PostForge app's own encryption helper, when the app started this runtime."""
+    helper = os.environ.get("PM_DESKTOP_EXE", "")
+    return helper if helper and os.path.isfile(helper) else None
+
+
+def encryption_command(args, input_path, output_path):
+    """Same file format either way: OpenSSL's `enc -aes-256-cbc -pbkdf2 -iter 600000 -salt`."""
+    helper = builtin_encryption()
+    if helper:
+        mode = "decrypt" if args == "decrypt" else "encrypt"
+        command = [helper, "--pm-crypt", mode, str(input_path), str(output_path)]
+        return command + ([secrets.token_hex(8)] if mode == "encrypt" else [])
     command = ["openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-iter", "600000",
-               "-salt", "-pass", "stdin", "-in", input_path, "-out", output_path]
+               "-salt", "-pass", "stdin", "-in", str(input_path), "-out", str(output_path)]
     if args == "decrypt":
         command.insert(2, "-d")
-    proc = subprocess.run(command, input=(password + "\n").encode(), stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE)
+    return command
+
+
+def run_openssl(args, password, input_path, output_path):
+    try:
+        proc = subprocess.run(encryption_command(args, input_path, output_path), input=(password + "\n").encode(),
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except OSError as error:
+        raise RuntimeError("Backup encryption needs the PostForge app or OpenSSL. / "
+                           "El cifrado de respaldos necesita la app PostForge u OpenSSL.") from error
     if proc.returncode:
         raise RuntimeError(proc.stderr.decode(errors="replace").strip() or "openssl failed")
 

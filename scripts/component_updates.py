@@ -64,6 +64,19 @@ def stable_version(value):
     return tuple(map(int, match.groups())) if match else None
 
 
+def latest_evolution_release():
+    """Evolution's latest stable GitHub release ("2.3.8"); None if it is unknown or a pre-release."""
+    remote = run([(shutil.which("curl") or "curl"), "-fsS", "--max-time", "6", EVOLUTION_RELEASE])
+    try:
+        release = json.loads(remote)
+        if release.get("prerelease") or release.get("draft"):
+            return None
+        latest = str(release.get("tag_name") or "").lstrip("v")
+    except (ValueError, TypeError, AttributeError):
+        return None
+    return latest if stable_version(latest) else None
+
+
 def evolution_status(declared):
     image = next((image for image in declared if image.startswith("evoapicloud/evolution-api")), "")
     installed = EVOLUTION_VERSION if image == EVOLUTION_PIN else None
@@ -73,16 +86,11 @@ def evolution_status(declared):
             installed = json.loads(response).get("version")
         except (ValueError, TypeError, AttributeError):
             pass
-    remote = run([(shutil.which("curl") or "curl"), "-fsS", "--max-time", "6", EVOLUTION_RELEASE])
-    try:
-        release = json.loads(remote)
-        latest = release.get("tag_name") if not release.get("prerelease") and not release.get("draft") else None
-    except (ValueError, TypeError, AttributeError):
-        latest = None
+    latest = latest_evolution_release()
     current_version, latest_version = stable_version(installed), stable_version(latest)
     if current_version is None or latest_version is None:
         return None
-    return {"installed": installed, "latest": latest.lstrip("v"), "update_available": latest_version > current_version}
+    return {"installed": installed, "latest": latest, "update_available": latest_version > current_version}
 
 
 def check():

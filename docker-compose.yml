@@ -139,7 +139,9 @@ services:
   evolution-api:
     # Pinned (was :latest, v2.3.7). broadcast-story.sh relies on this version's
     # sendStatus batching semantics.
-    image: evoapicloud/evolution-api@sha256:966625532d9076a2381e973a271307d107e6f070450de3abeeea8bd18be07252
+    # The tested Evolution API 2.3.7 build. Settings → WhatsApp engine may set PM_EVOLUTION_IMAGE to Evolution's
+    # latest stable release (pinned by digest when chosen); remove that .env key to return to this build.
+    image: ${PM_EVOLUTION_IMAGE:-evoapicloud/evolution-api@sha256:966625532d9076a2381e973a271307d107e6f070450de3abeeea8bd18be07252}
     container_name: pm-evolution-api
     logging: *logging
     restart: unless-stopped

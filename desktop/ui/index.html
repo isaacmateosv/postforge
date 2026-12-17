@@ -12,6 +12,7 @@
   <script src="network-links.js" defer></script>
   <script src="completion-timer.js" defer></script>
   <script src="app.js" defer></script>
+  <script src="engine.js" defer></script>
 </head>
 <body>
 <header>
@@ -212,6 +213,7 @@
 <div class="settings-row"><label for="language" data-en="Language" data-es="Idioma"></label><select id="language" aria-label="Language"><option value="en">English</option><option value="es">Español (Ecuador)</option></select></div>
 <div class="settings-row"><div><strong data-en="Public access" data-es="Acceso público"></strong><small data-en="Open Postiz, repair a changed link or set up your domain" data-es="Abre Postiz, actualiza un enlace que cambió o configura tu dominio"></small></div><button id="network-open" data-en="Manage Postiz link" data-es="Administrar enlace de Postiz"></button></div>
 <div class="settings-row"><div><strong data-en="Publishing services" data-es="Servicios de publicación"></strong><small data-en="Start or stop this installation without quitting shared tools" data-es="Inicia o detén esta instalación sin cerrar herramientas compartidas"></small></div><button id="services-open" data-en="Manage services" data-es="Administrar servicios"></button></div>
+<div class="settings-row"><div><strong data-en="WhatsApp engine" data-es="Motor de WhatsApp"></strong><small data-en="The tested Evolution build or Evolution's latest stable release" data-es="La versión probada de Evolution o su última versión estable"></small></div><button id="engine-open" data-en="Choose engine" data-es="Elegir motor"></button></div>
 <div class="settings-row"><div><strong data-en="System requirements" data-es="Requisitos del sistema"></strong><small data-en="Check installed tools and download sources" data-es="Revisa las herramientas y dónde descargarlas"></small></div><button id="requirements-open" data-en="Check requirements" data-es="Revisar requisitos"></button></div>
 <div class="settings-section"><h3 data-en="App & data" data-es="App y datos"></h3>
 <div class="settings-row"><div><strong data-en="Updates" data-es="Actualizaciones"></strong><small data-en="Check the app and local services" data-es="Revisa la app y los servicios locales"></small></div><button id="updates-open" data-en="Check for updates" data-es="Buscar actualizaciones"></button></div>
@@ -229,6 +231,28 @@
 <p class="hint" data-en="Stopping pauses WhatsApp intake. The host Telegram receiver remains available while the Mac is awake. Complete or cancel scheduled work before stopping. Temporary links may change when services start again. After editing .env, use Apply settings changes: only changed services restart and the current link is kept." data-es="Al detener los servicios se pausa el ingreso por WhatsApp. El receptor de Telegram sigue disponible mientras el Mac esté despierto. Completa o cancela el trabajo programado antes de detenerlos. Los enlaces temporales pueden cambiar al iniciar otra vez. Después de editar .env, usa Aplicar cambios de ajustes: solo se reinician los servicios que cambiaron y se conserva el enlace actual."></p>
 <div class="actions between dialog-footer"><span class="actions wrap"><button id="services-recheck" data-en="Check again" data-es="Comprobar otra vez"></button><button id="services-network" data-en="Check Postiz link" data-es="Revisar enlace de Postiz"></button><button id="services-stop" class="danger" data-en="Stop services" data-es="Detener servicios"></button></span><span class="actions wrap"><button id="services-close" data-en="Done" data-es="Listo"></button><button id="services-start" class="primary" data-en="Start services" data-es="Iniciar servicios"></button></span></div>
 </dialog>
+<dialog hidden role="dialog" id="engine-dialog" aria-labelledby="engine-title">
+<h2 id="engine-title" data-en="WhatsApp engine" data-es="Motor de WhatsApp"></h2>
+<p data-en="PostForge reaches WhatsApp through Evolution API, which runs on this computer. Choose the version it uses." data-es="PostForge se conecta a WhatsApp mediante Evolution API, que funciona en este computador. Elige la versión que usa."></p>
+<div id="engine-current" class="callout" role="status"></div>
+<fieldset><legend data-en="Version" data-es="Versión"></legend>
+<div class="segmented engine-choices">
+<label><input type="radio" name="engine" value="tested"><span><strong id="engine-tested-title"></strong><small id="engine-tested-note"></small></span></label>
+<label><input type="radio" name="engine" value="latest"><span><strong id="engine-latest-title"></strong><small id="engine-latest-note"></small></span></label>
+</div></fieldset>
+<p id="engine-notice" class="engine-notice"></p>
+<details id="engine-activation" class="audience-settings" hidden><summary data-en="Activate your free Evolution account" data-es="Activa tu cuenta gratuita de Evolution"></summary>
+<ol class="access-steps">
+<li data-en="Open Evolution Manager." data-es="Abre Evolution Manager."></li>
+<li data-en="When it asks for the API Key Global, paste this installation's key. Copy API key puts it only on your clipboard." data-es="Cuando pida la API Key Global, pega la clave de esta instalación. Copiar clave de API la pone solo en tu portapapeles."></li>
+<li data-en="Follow Evolution's activation: sign in to or create a free Evolution account with email, Google or GitHub." data-es="Sigue la activación de Evolution: inicia sesión o crea una cuenta gratuita de Evolution con correo, Google o GitHub."></li>
+<li data-en="Come back here. WhatsApp resumes once Evolution is activated." data-es="Vuelve aquí. WhatsApp se reanuda cuando Evolution esté activado."></li>
+</ol>
+<div class="actions wrap"><button id="engine-manager" data-en="Open Evolution Manager" data-es="Abrir Evolution Manager"></button><button id="engine-copy-key" data-en="Copy API key" data-es="Copiar clave de API"></button><button id="engine-recheck" data-en="Check activation" data-es="Comprobar activación"></button></div>
+</details>
+<progress id="engine-progress" max="100" hidden></progress><p id="engine-feedback" role="status" aria-live="polite"></p>
+<div class="actions between dialog-footer"><span></span><span class="actions wrap"><button id="engine-close" data-en="Close" data-es="Cerrar"></button><button id="engine-apply" class="primary" data-en="Switch engine" data-es="Cambiar motor"></button></span></div>
+</dialog>
 <dialog hidden role="dialog" id="preferences-dialog" aria-labelledby="preferences-title">
 <h2 id="preferences-title" data-en="History & caption defaults" data-es="Historial y ajustes del texto"></h2>
 <p data-en="Defaults apply to new plans. Existing reviews and queued posts keep their saved text and audience." data-es="Los valores predeterminados se aplican a planes nuevos. Las revisiones y publicaciones en cola conservan su texto y audiencia guardados."></p>
@@ -241,6 +265,7 @@
 <dialog hidden role="dialog" id="whatsapp-settings" aria-labelledby="whatsapp-title">
 <h2 id="whatsapp-title" data-en="Connect WhatsApp" data-es="Conecta WhatsApp"></h2>
 <div id="wa-state" class="callout" role="status"></div>
+<button id="wa-activate" hidden data-en="Activate Evolution" data-es="Activar Evolution"></button>
 <p id="wa-pair-help" data-en="On your phone: WhatsApp → Settings → Linked devices → Link a device. Scan the QR here. If the phone says “Couldn't link device”, tap OK and scan the refreshed QR again. An existing working session is kept." data-es="En tu teléfono: WhatsApp → Ajustes → Dispositivos vinculados → Vincular un dispositivo. Escanea el QR aquí. Si el teléfono dice “No se pudo vincular el dispositivo”, toca OK y vuelve a escanear el QR renovado. Se conserva una sesión que ya funciona."></p>
 <img id="wa-qr" alt="WhatsApp pairing QR" hidden><div id="wa-feedback" role="status"></div>
 <details id="wa-howto" class="audience-settings" open><summary data-en="How to post from WhatsApp" data-es="Cómo publicar desde WhatsApp"></summary>
@@ -293,8 +318,10 @@
 
 <dialog hidden role="dialog" id="requirements-dialog" aria-labelledby="requirements-title">
 <h2 id="requirements-title" data-en="Setup requirements" data-es="Requisitos de instalación"></h2>
-<p id="requirements-feedback" role="status"></p><div id="requirements-list"></div>
-<p class="hint" data-en="Inspection needs Python and OpenSSL. Restoring needs Docker running with Compose. Publishing video needs FFmpeg and ffprobe. Ollama is optional for generated captions. No dependencies are installed automatically." data-es="La revisión necesita Python y OpenSSL. Para restaurar, Docker debe estar ejecutándose con Compose. Publicar videos necesita FFmpeg y ffprobe. Ollama es opcional para generar textos. No se instalan dependencias automáticamente."></p>
+<p id="requirements-feedback" role="status" aria-live="polite"></p><div id="requirements-list"></div>
+<div id="requirements-services" class="settings-row"><div><strong data-en="PostForge services · supported versions" data-es="Servicios de PostForge · versiones compatibles"></strong><small id="requirements-services-note"></small></div><button id="requirements-prepare" data-en="Download supported versions" data-es="Descargar versiones compatibles"></button></div>
+<progress id="requirements-progress" max="100" hidden></progress>
+<p class="hint" data-en="Inspection needs Python; backup encryption is built into PostForge. Restoring needs Docker running with Compose. Publishing video needs FFmpeg and ffprobe. Ollama is optional for generated captions. PostForge downloads only its own service versions; other tools are never installed automatically." data-es="La revisión necesita Python; el cifrado de respaldos viene incluido en PostForge. Para restaurar, Docker debe estar ejecutándose con Compose. Publicar videos necesita FFmpeg y ffprobe. Ollama es opcional para generar textos. PostForge solo descarga sus propias versiones de servicios; las demás herramientas nunca se instalan automáticamente."></p>
 <div class="actions between dialog-footer"><span class="actions wrap"><button id="requirements-restore" data-en="Open backup restore" data-es="Abrir restauración de respaldo"></button></span><span class="actions wrap"><button id="requirements-close" data-en="Close" data-es="Cerrar"></button><button id="requirements-retry" data-en="Check again" data-es="Revisar otra vez"></button></span></div>
 </dialog>
 

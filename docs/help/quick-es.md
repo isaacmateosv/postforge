@@ -5,7 +5,7 @@ PostForge prepara planes de publicación en tu equipo. Revisas el texto, los des
 ## Empieza aquí
 
 1. Instala el paquete de tu sistema. En macOS usa el `.pkg`; el ZIP también incluye la app y el código público de sus servicios.
-2. Abre **Ajustes → Revisar requisitos**. Instala lo que falte desde los enlaces oficiales e inicia Docker.
+2. Abre **Ajustes → Revisar requisitos**. Instala lo que falte desde los enlaces oficiales e inicia Docker. **Descargar versiones compatibles** obtiene la compilación más reciente de cada versión de servicio que admite esta versión, para que el primer inicio sea rápido; no inicia nada.
 3. ¿Vas a mover una instalación existente? Usa **Ajustes → Restaurar respaldo**. Una instalación nueva para otro negocio todavía requiere la configuración avanzada de la guía técnica.
 4. En **Ajustes → Administrar servicios**, inicia la instalación configurada. Revisa **Administrar enlace de Postiz** antes de abrir Postiz.
 5. En Inicio, elige **Nueva publicación**.
@@ -68,7 +68,9 @@ El QR en pantalla se renueva solo. Si el teléfono dice “No se pudo vincular e
 
 Si un Estado no se puede entregar, el panel lo detiene y explica por qué. Elige **Enviar de nuevo** o **Descartar**. PostForge nunca reenvía un Estado por su cuenta, porque un envío interrumpido pudo haber llegado ya a algunos contactos.
 
-WhatsApp funciona con Evolution API 2.3 y la corrección de vinculación de PostForge. Evolution 2.4 y posteriores exigen activar una cuenta gratuita de Evolution; por eso PostForge se mantiene en 2.3, que no necesita cuenta.
+WhatsApp funciona con Evolution API; por defecto, la versión 2.3.7 probada con las correcciones de PostForge, que no necesita cuenta. Ajustes → Motor de WhatsApp permite cambiar a la última versión estable de Evolution. Esa versión no está probada con PostForge y PostForge no puede garantizar soporte para ella. PostForge respalda los datos de WhatsApp antes del cambio y conserva ese respaldo, así que Volver al probado lo restaura si la versión más reciente cambió los datos; no se conservan los mensajes ni contactos recibidos entretanto, y quizá debas vincular el teléfono otra vez.
+
+Evolution 2.4 y posteriores exigen activar una cuenta gratuita de Evolution antes de que WhatsApp funcione. Tras el cambio, abre Evolution Manager desde la ventana Motor de WhatsApp, pega la clave de API que Copiar clave de API pone en tu portapapeles e inicia sesión en Evolution con correo, Google o GitHub. Después, Evolution informa a sus desarrolladores el uso (conteos de mensajes, funciones en uso y la dirección IP de este computador) cada 5 minutos. Hasta la activación, el inicio y la ventana de WhatsApp muestran WhatsApp en pausa.
 
 **Para publicar desde WhatsApp:** mantén los servicios de publicación en ejecución, abre tu propio chat en el teléfono vinculado (tu nombre o “Envíate un mensaje”), envía primero la foto o el video (hasta 10 minutos antes) y luego un mensaje que nombre una red y una hora. También sirven las notas de voz. PostForge responde en ese chat; nunca lee mensajes de otras personas.
 
@@ -119,13 +121,16 @@ El dominio temporal de TryCloudflare puede cambiar al reiniciar el conector. Sin
 1. En el equipo anterior, elige **Crear respaldo**, un destino y una contraseña de al menos 12 caracteres. Los videos pueden hacer que el `.pfbackup` sea grande.
 2. En el destino, usa **Restaurar respaldo → Elegir archivo de respaldo**, ingresa la contraseña y pulsa **Revisar respaldo**. La revisión no cambia datos actuales.
 3. Lee el resultado, vuelve a ingresar la contraseña y confirma que el equipo anterior esté detenido. Reemplazar datos existentes exige otra confirmación y crea un respaldo de recuperación.
-4. Después de restaurar, los servicios y Telegram siguen en pausa. Revisa la URL pública, el gateway, las sesiones y la zona horaria; luego inicia los servicios y activa Telegram expresamente. WhatsApp podría necesitar vincularse otra vez.
+4. Después de restaurar, los servicios y Telegram siguen en pausa. Revisa la URL pública, el gateway, las sesiones y la zona horaria; luego inicia los servicios y activa Telegram expresamente.
+5. La sesión de WhatsApp nunca viaja en un respaldo, así que vincula el teléfono otra vez con QR. Los respaldos guardan los contactos de la audiencia "todos los contactos" del Estado: al vincular el mismo teléfono, vuelven.
+
+El cifrado de respaldos viene incluido en la app; no hace falta instalar OpenSSL aparte. Los respaldos siguen en el formato estándar de OpenSSL.
 
 Cerrar el asistente no cancela una tarea en ejecución. Al abrirlo otra vez, encuentra el progreso activo. Si falla la consulta del progreso, **Retomar progreso** vuelve a la misma tarea; no inicies otra restauración. La contraseña no se conserva ni se puede recuperar.
 
 ## Actualizaciones, recursos y limpieza
 
-La app busca actualizaciones al iniciar y cada seis horas. La bandeja indica si hay una disponible; la consulta manual también revisa componentes. macOS instala el cliente y el código correspondiente y actualiza los servicios configurados. Windows/Linux preparan un archivo verificado para reemplazarlo manualmente. Una versión nueva de Evolution requiere compatibilidad probada, no cambiar su imagen arbitrariamente.
+La app busca actualizaciones al iniciar y cada seis horas. La bandeja indica si hay una disponible; la consulta manual también revisa componentes. macOS instala el cliente y el código correspondiente y actualiza los servicios configurados. Windows/Linux preparan un archivo verificado para reemplazarlo manualmente. PostForge actualiza por sí mismo la versión probada de Evolution; una versión más reciente de Evolution es una opción voluntaria en Ajustes → Motor de WhatsApp.
 
 **Administrar servicios** detiene solo esta instalación si no hay publicaciones programadas o Estados aprobados pendientes. Pausa el ingreso por WhatsApp y conserva Docker, Ollama y otros proyectos. Inicia los servicios antes de publicar otra vez. El receptor ligero de Telegram puede seguir activo mientras el equipo esté despierto. Los controles automáticos de reposo y encendido de Swift no forman parte del cliente Rust. Mantén el equipo despierto para las entregas programadas.
 

@@ -15,7 +15,7 @@ Use the current **Rust/Tauri** client. Do not run the historical Swift controlle
 
 Download from [GitHub Releases](https://github.com/isaacmateosv/postforge/releases). Current CI artifacts are **macOS ARM64**, **Linux x86_64** and **Windows x86_64**. Choose the matching CPU/OS. On macOS the `.pkg` checks requirements and provides official download links; ZIPs also contain the public backend. The Mac app is ad-hoc signed, not notarized.
 
-Install Python 3.9+, Docker with Compose, OpenSSL and FFmpeg/ffprobe. Ollama plus an installed model is optional for generated captions; exact captions do not need it. Windows uses `py -3` and needs Python `tzdata`. Linux needs the Tauri WebKitGTK runtime dependencies. **Settings → Check requirements** distinguishes installed tools from running services. Tools and model downloads are not bundled in a backup or silently installed by the package.
+Install Python 3.9+, Docker with Compose and FFmpeg/ffprobe. Backup encryption is built into the app; only command-line backups run outside it need OpenSSL. Ollama plus an installed model is optional for generated captions; exact captions do not need it. Windows uses `py -3` and needs Python `tzdata`. Linux needs the Tauri WebKitGTK runtime dependencies. **Settings → Check requirements** distinguishes installed tools from running services, and **Download supported versions** pulls the service images this release supports (also `python3 scripts/prepare_services.py`). Tools and model downloads are not bundled in a backup or silently installed by the package.
 
 The app creates private runtime storage automatically. A backup file is not a project directory: select `.pfbackup` in **Restore backup**, not the advanced folder picker.
 

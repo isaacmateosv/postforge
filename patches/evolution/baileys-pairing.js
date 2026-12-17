@@ -67,8 +67,14 @@ if (require.main === module) {
   try {
     const orig = FILE + '.pm-orig';
     if (!fs.existsSync(orig)) fs.copyFileSync(FILE, orig);
-    fs.writeFileSync(FILE, patch(fs.readFileSync(orig, 'utf8')));
-    console.log('[pm-patch] baileys pairing (companion_reg_refresh): applied');
+    const source = fs.readFileSync(orig, 'utf8');
+    // Baileys 7.2.0 and later (Evolution 2.4+) handle companion_reg_refresh themselves.
+    if (!source.includes(MARK) && source.includes('companion_reg_refresh')) {
+      console.log('[pm-patch] baileys pairing: native in this Baileys version');
+    } else {
+      fs.writeFileSync(FILE, patch(source));
+      console.log('[pm-patch] baileys pairing (companion_reg_refresh): applied');
+    }
   } catch (error) {
     console.warn('[pm-patch] baileys pairing: skipped (' + error.message + ')');
   }

@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.1.0]
+
+- Backups work out of the box. Encryption is now built into the app, so creating, inspecting and restoring a backup no longer needs OpenSSL, which Windows lacks. The format is unchanged: existing backups open as before, and OpenSSL can still open new ones by hand. Every release build checks this against OpenSSL on macOS, Windows and Linux.
+- Backups carry the contacts behind the “all contacts” WhatsApp Status audience. The WhatsApp session itself still never moves: after a restore, link the same phone by QR and its contacts come back. Inspecting a backup shows how many it holds.
+- First use: **Settings → Check requirements** adds **Download supported versions**, which downloads the newest build of every service version this release supports, so the first start is quick. It starts nothing and works on a fresh install before setup (also `python3 scripts/prepare_services.py`).
+- **Settings → WhatsApp engine** keeps the tested Evolution 2.3.7 with PostForge's fixes as the default (no account) and lets you opt in to Evolution's latest stable release, which is untested and, from 2.4 on, needs a free Evolution account. Switching backs up the WhatsApp data first, puts the previous engine back if anything fails and offers a safe return to the tested build; the dashboard says when the latest engine needs activation.
+- The composer's **Select all supported** becomes **Unselect all** once every supported destination is selected, so an accidental click takes one click to undo.
+
 ## [2.0.1]
 
 - WhatsApp linking works again. WhatsApp's July 2026 `companion_reg_refresh` step made new devices fail with “Couldn't link device”; PostForge now backports the Baileys 7.2.0 fix into Evolution API 2.3.7 (`patches/evolution/baileys-pairing.js`). The QR in the WhatsApp window refreshes live, so scanning the renewed code completes the link.

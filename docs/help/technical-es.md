@@ -26,7 +26,7 @@ El cliente incluye código público y prepara una instalación privada. No inclu
 | Herramienta | Uso |
 |---|---|
 | Python 3.9+ | Planificador y respaldos; Windows utiliza `py -3` |
-| OpenSSL | Revisar, crear y restaurar respaldos cifrados y autenticados |
+| Cifrado de respaldos | Incluido en la app (formato compatible con OpenSSL); los respaldos por línea de comandos fuera de la app usan OpenSSL |
 | Docker + Compose | Postiz, bases, planificador, Evolution y gateway |
 | FFmpeg + ffprobe | Validación, vistas previas y copias derivadas de video |
 | Ollama y modelo instalado | Generación local opcional; conservar el texto funciona sin modelo |

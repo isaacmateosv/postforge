@@ -10,6 +10,7 @@ use std::sync::Mutex;
 use tauri::{Manager, Emitter};
 mod tray_ui;
 mod media_ui;
+mod backup_crypt;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
@@ -33,7 +34,7 @@ fn run_engine(project: PathBuf, operation: String, mut payload: Value) -> Result
         return Err("Local installation not found. Open Settings → Advanced recovery. / No se encontró la instalación local. Abre Ajustes → Recuperación avanzada.".into());
     }
     let allowed = ["services_status", "services_action", "services_progress", "preferences", "preferences_save", "requirements", "network_status", "network_apply", "options", "connections", "media_inspect", "media_frame", "updates", "update_download", "backup_start", "backup_status", "backup_recent", "whatsapp_receipts", "whatsapp_audience", "whatsapp_audience_save", "dashboard", "whatsapp_state", "whatsapp_connect", "whatsapp_finish", "whatsapp_logout", "preview", "revise", "submit", "cleanup_preview", "cleanup",
-                   "help", "telegram_status", "telegram_inspect", "telegram_detect", "telegram_save", "telegram_disconnect", "telegram_resume", "approve_status", "status_resolve"];
+                   "help", "telegram_status", "telegram_inspect", "telegram_detect", "telegram_save", "telegram_disconnect", "telegram_resume", "approve_status", "status_resolve", "evolution_engine", "evolution_engine_apply", "services_prepare"];
     if !allowed.contains(&operation.as_str()) {
         return Err("Unknown PostForge operation.".into());
     }
@@ -46,6 +47,10 @@ fn run_engine(project: PathBuf, operation: String, mut payload: Value) -> Result
     command.args(flags).arg("-B").arg(project.join("scripts/desktop_bridge.py"));
     command.current_dir(&project);
     command.env("PYTHONIOENCODING", "utf-8").env("PYTHONUTF8", "1");
+    // Backups encrypt with this app's built-in helper (`--pm-crypt`) instead of a system OpenSSL.
+    if let Ok(exe) = std::env::current_exe() {
+        command.env("PM_DESKTOP_EXE", exe);
+    }
     // GUI launches on macOS have a smaller PATH than Terminal.
     if cfg!(target_os = "macos") {
         let current = std::env::var("PATH").unwrap_or_default();
@@ -158,6 +163,26 @@ async fn open_calendar(app: tauri::AppHandle) -> Result<(), String> {
 async fn open_releases(app: tauri::AppHandle) -> Result<(),String> {
     use tauri_plugin_opener::OpenerExt;
     app.opener().open_url("https://github.com/isaacmateosv/postforge/releases",None::<&str>).map_err(|_|"Could not open releases".into())
+}
+
+// Evolution 2.4+ is activated with a free Evolution account in its own Manager page, which asks once
+// for this installation's global API key. PostForge opens the page and copies the key from .env to
+// the clipboard on request; the key never reaches the page, and the account stays the person's own.
+#[tauri::command]
+async fn open_evolution_manager(app: tauri::AppHandle) -> Result<(),String> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener().open_url("http://localhost:8080/manager",None::<&str>).map_err(|_|"Could not open Evolution Manager. / No se pudo abrir Evolution Manager.".into())
+}
+
+#[tauri::command]
+fn copy_evolution_key(app: tauri::AppHandle, state: tauri::State<'_, Workspace>) -> Result<(),String> {
+    let root = state.0.lock().map_err(|_| "Workspace is busy.")?.clone();
+    let settings = std::fs::read_to_string(root.join(".env")).map_err(|_| "The installation settings could not be read. / No se pudo leer la configuración de la instalación.")?;
+    let key = settings.lines().filter_map(|line| line.trim().strip_prefix("AUTHENTICATION_API_KEY=")).last()
+        .map(|value| value.trim().trim_matches(|c| c == '"' || c == '\'').to_string())
+        .filter(|value| !value.is_empty() && !value.chars().any(|c| c.is_control()))
+        .ok_or("No Evolution API key is configured. / No hay una clave de API de Evolution configurada.")?;
+    app.clipboard().write_text(key).map_err(|_| "The key could not be copied. Try again. / No se pudo copiar la clave. Vuelve a intentar.".into())
 }
 
 #[tauri::command]
@@ -313,6 +338,10 @@ fn size_starting_window(app: &tauri::AppHandle) -> tauri::Result<()> {
 }
 
 fn main() {
+    // `--pm-crypt`: the backup encryption helper for the Python runtime; no window opens.
+    if let Some(code) = backup_crypt::run_from_args() {
+        std::process::exit(code);
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app,_,_| {tray_ui::show(app);} ))
         .plugin(tauri_plugin_dialog::init())
@@ -361,7 +390,7 @@ fn main() {
 
             if let tauri::WindowEvent::CloseRequested{api,..}=event {api.prevent_close();let _=window.hide();}
         })
-        .invoke_handler(tauri::generate_handler![app_version, open_help_link, open_requirement, copy_review_text, copy_public_url, engine, choose_files, choose_workspace, open_calendar, open_releases, install_update, backup_location, tray_ui::tray_state])
+        .invoke_handler(tauri::generate_handler![app_version, open_help_link, open_requirement, copy_review_text, copy_public_url, engine, choose_files, choose_workspace, open_calendar, open_releases, open_evolution_manager, copy_evolution_key, install_update, backup_location, tray_ui::tray_state])
         .build(tauri::generate_context!())
         .expect("PostForge desktop could not start")
         .run(|app,event| {

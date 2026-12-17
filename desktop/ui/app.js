@@ -38,7 +38,6 @@ const labels = {
   "to-delivery": ["Choose delivery →", "Elegir destinos →"], "back-compose": ["← Compose", "← Redactar"],
   bake: ["👨‍🍳 Bake and review", "👨‍🍳 Hornea y revisa"],
   "cover-image": ["Choose cover image", "Elegir portada"], "cover-clear": ["Clear cover", "Quitar portada"],
-  "select-all": ["Select all supported", "Elegir todos los compatibles"],
   "edit-inputs": ["Edit inputs", "Editar opciones"], another: ["Try Another Caption", "Probar otro texto"],
   "edit-caption": ["Edit caption", "Editar texto"], "save-caption": ["Apply caption", "Aplicar texto"],
   "cancel-edit": ["Cancel", "Cancelar"], create: ["Create Drafts", "Crear borradores"],
@@ -73,6 +72,7 @@ function localize() {
   renderMedia();
   renderSteps();
   renderDestinations();
+  renderSelectAll();
   if (state.selected >= 0) renderReview();
   $("workspace-status").textContent = text("Private data · on your device", "Datos privados · en tu equipo");
   if (state.dashboard) renderDashboard();
@@ -318,7 +318,19 @@ function updateNetworkOptions() {
   const selected = new Set([...$("destinations").querySelectorAll("input:checked")].map(input => input.value));
   $("youtube-options").hidden = !selected.has("youtube");
   $("wa-text-options").hidden = state.media.length > 0 || !selected.has("whatsapp");
+  renderSelectAll();
   renderYouTubeRoute();
+}
+
+// One button selects every supported destination and, once they all are, clears them again.
+function allDestinationsSelected() {
+  const inputs = [...$("destinations").querySelectorAll("input:not(:disabled)")];
+  return inputs.length > 0 && inputs.every(input => input.checked);
+}
+function renderSelectAll() {
+  const inputs = $("destinations").querySelectorAll("input:not(:disabled)");
+  $("select-all").textContent = allDestinationsSelected() ? text("Unselect all", "Desmarcar todos") : text("Select all supported", "Elegir todos los compatibles");
+  $("select-all").disabled = inputs.length === 0;
 }
 
 function form() {
@@ -604,6 +616,9 @@ function renderDashboard() {
   $("dash-updated").textContent = text("Updated ", "Actualizado ") + new Date().toLocaleTimeString(state.language === "es" ? "es-EC" : "en", {hour:"2-digit",minute:"2-digit"});
   $("whatsapp-open").textContent = (data.whatsapp?.connected ? "✓ " : "○ ") + "WhatsApp";
   $("whatsapp-open").classList.toggle("ready", !!data.whatsapp?.connected);
+  showNotice("evolution", data.whatsapp?.state === "activation_required" ? {condition: true,
+    message: () => text("WhatsApp is paused: Evolution needs its free account activated.", "WhatsApp está en pausa: Evolution necesita activar su cuenta gratuita."),
+    action: () => globalThis.engineOpen?.(), actionLabel: () => text("Activate", "Activar")} : null);
   $("telegram-open").textContent = (data.telegram?.running ? "✓ " : "○ ") + "Telegram";
   $("telegram-open").classList.toggle("ready", !!data.telegram?.running);
   $("health").replaceChildren();
@@ -746,12 +761,14 @@ async function waState() {
     const result = await engine(showingQR ? "whatsapp_connect" : "whatsapp_state");
     if (showingQR && result.qr && $("wa-qr").getAttribute("src") !== result.qr) $("wa-qr").src = result.qr;
     const who=[result.profile_name,result.number].filter(Boolean).join(" · ");
-    $("wa-state").textContent = result.connected ? text("✓ Connected","✓ Conectado")+(who?" · "+who:"") : text("○ Not linked · get a QR and scan it with the phone","○ Sin vincular · obtén un QR y escanéalo con el teléfono");
+    const activation=result.state==="activation_required";
+    $("wa-state").textContent = result.connected ? text("✓ Connected","✓ Conectado")+(who?" · "+who:"") : activation ? text("○ Paused · Evolution needs its free account activated","○ En pausa · Evolution necesita activar su cuenta gratuita") : text("○ Not linked · get a QR and scan it with the phone","○ Sin vincular · obtén un QR y escanéalo con el teléfono");
+    $("wa-activate").hidden = !activation;
     $("wa-state").classList.toggle("connected", result.connected);
     $("whatsapp-title").textContent = result.connected ? "WhatsApp" : text("Connect WhatsApp", "Conecta WhatsApp");
-    $("wa-refresh").hidden = result.connected;
+    $("wa-refresh").hidden = result.connected || activation;
     $("wa-logout").hidden = !result.connected;
-    $("wa-pair-help").hidden = !!result.connected;
+    $("wa-pair-help").hidden = !!result.connected || activation;
     $("wa-refresh").classList.toggle("primary", !result.connected);
     $("wa-close").classList.toggle("primary", !!result.connected);
     if (result.connected) {
@@ -760,6 +777,7 @@ async function waState() {
         waHadQR = false;
         const finish = await engine("whatsapp_finish");
         if (!finish.receipts_ready) $("wa-feedback").textContent = text("Linked. Status receipt setup still needs review.", "Vinculado. Falta revisar la configuración de los recibos de Estado.");
+        if (finish.audience_restored) notice(text("Linked. ", "Vinculado. ") + finish.audience_restored.toLocaleString(state.language === "es" ? "es-EC" : "en") + text(" Status contacts were restored.", " contactos de Estado restaurados."), "success");
       }
       await refreshDashboard(true);
     }
@@ -975,7 +993,8 @@ bind("cover-image", async () => {
 });
 bind("cover-clear", () => { state.cover = null; $("cover-second").value = ""; invalidate(); renderMedia(); });
 bind("select-all", () => {
-  $("destinations").querySelectorAll("input:not(:disabled)").forEach(input => input.checked = true);
+  const checked = !allDestinationsSelected();
+  $("destinations").querySelectorAll("input:not(:disabled)").forEach(input => input.checked = checked);
   invalidate();
   updateNetworkOptions();
 });
@@ -1150,27 +1169,54 @@ function updateTray() {
   invoke("tray_state", { language:state.language, drafts:state.dashboard?.drafts || 0,
     queued:state.dashboard?.queue || 0, busy:activityCount(), update:!!state.updateAvailable }).catch(() => {});
 }
+function renderRequirements(result) {
+  $("requirements-list").replaceChildren();
+  for(const item of result.items) {
+    const row=document.createElement("p");
+    const status=item.ready ? "✓ " : item.stopped ? text("Start Docker · ","Inicia Docker · ") : item.optional ? text("Optional · ","Opcional · ") : text("Missing · ","Falta · ");
+    const label=document.createElement("strong");label.textContent=status+(item.builtin?text("Backup encryption · built into PostForge","Cifrado de respaldos · incluido en PostForge"):item.name);
+    row.append(label);
+    if(!item.builtin){
+      const link=document.createElement("a");link.textContent=text(" Official download / instructions"," Descarga oficial / instrucciones");link.href=item.url;link.target="_blank";link.rel="noreferrer noopener";link.onclick=event=>{event.preventDefault();invoke("open_requirement",{key:item.key}).catch(error=>{$("requirements-feedback").textContent=friendlyError(error);});};
+      row.append(link);
+    }
+    $("requirements-list").append(row);
+  }
+  const services=result.services;
+  $("requirements-services-note").textContent=!services ? text("Start Docker to download the versions this release supports.","Inicia Docker para descargar las versiones que admite esta versión.")
+    : services.downloaded===services.total ? text("✓ All "+services.total+" downloaded · download again to get their newest builds","✓ Las "+services.total+" están descargadas · descarga otra vez para obtener sus compilaciones más recientes")
+    : text(services.downloaded+" of "+services.total+" downloaded · get them before the first start",services.downloaded+" de "+services.total+" descargadas · obtenlas antes del primer inicio");
+  $("requirements-prepare").disabled=!services || !!state.preparing;
+  $("requirements-restore").disabled=!result.ready_for_inspection;
+}
 async function requirementsOpen(automatic=false) {
   try {
     if(!automatic) {openDialog("requirements-dialog");$("requirements-feedback").textContent=text("Checking installed tools…","Revisando las herramientas instaladas…");}
     const result=await engine("requirements");
     if(automatic && (result.configured || document.querySelector("dialog[open]"))) return;
     if(automatic) openDialog("requirements-dialog");
-    $("requirements-list").replaceChildren();
-    for(const item of result.items) {
-      const row=document.createElement("p");
-      const status=item.ready ? "✓ " : item.stopped ? text("Start Docker · ","Inicia Docker · ") : item.optional ? text("Optional · ","Opcional · ") : text("Missing · ","Falta · ");
-      const label=document.createElement("strong");label.textContent=status+item.name;
-      const link=document.createElement("a");link.textContent=text(" Official download / instructions"," Descarga oficial / instrucciones");link.href=item.url;link.target="_blank";link.rel="noreferrer noopener";link.onclick=event=>{event.preventDefault();invoke("open_requirement",{key:item.key}).catch(error=>{$("requirements-feedback").textContent=friendlyError(error);});};
-      row.append(label,link);$("requirements-list").append(row);
-    }
-    $("requirements-feedback").textContent=result.ready_for_restore ? text("Ready to inspect and restore your backup.","Listo para revisar y restaurar tu respaldo.") : result.ready_for_inspection ? text("You can inspect a backup. Complete the requirements below before restoring.","Puedes revisar un respaldo. Completa los requisitos de abajo antes de restaurar.") : text("Complete Python/OpenSSL setup before opening a backup.","Completa la instalación de Python/OpenSSL antes de abrir un respaldo.");
+    renderRequirements(result);
+    $("requirements-feedback").textContent=result.ready_for_restore ? text("Ready to inspect and restore your backup.","Listo para revisar y restaurar tu respaldo.") : result.ready_for_inspection ? text("You can inspect a backup. Complete the requirements below before restoring.","Puedes revisar un respaldo. Completa los requisitos de abajo antes de restaurar.") : text("Complete the setup below before opening a backup.","Completa la instalación de abajo antes de abrir un respaldo.");
     if(result.runtime_error) $("requirements-feedback").textContent=friendlyError(result.runtime_error);
-    $("requirements-restore").disabled=!result.ready_for_inspection;
   } catch(error) {if(!automatic) $("requirements-feedback").textContent=friendlyError(error);else notice(friendlyError(error),"error");}
 }
+// Downloads the image versions this release supports (scripts/prepare_services.py); starts nothing.
+async function requirementsPrepare() {
+  state.preparing=true;$("requirements-prepare").disabled=true;$("requirements-progress").hidden=false;$("requirements-progress").value=0;
+  $("requirements-feedback").textContent=text("Downloading the supported versions…","Descargando las versiones compatibles…");
+  let polling=false,failure="",result=null;
+  const timer=setInterval(async()=>{if(polling)return;polling=true;try{const step=await engine("services_progress");if(step.running && step.action==="prepare"){$("requirements-progress").value=step.percent||0;$("requirements-feedback").textContent=friendlyError(step.stage||"");}}catch{}finally{polling=false;}},1500);
+  try{
+    await work(text("Downloading the supported versions","Descargando las versiones compatibles"),async()=>{try{result=await engine("services_prepare");}catch(error){failure=friendlyError(error);throw error;}});
+  }finally{
+    clearInterval(timer);state.preparing=false;$("requirements-progress").hidden=true;
+  }
+  try{renderRequirements(await engine("requirements"));}catch{}
+  $("requirements-feedback").textContent=failure || (result ? text("Ready: all "+result.images.length+" supported versions are downloaded.","Listo: las "+result.images.length+" versiones compatibles están descargadas.")
+    : text("Another task is running. Try again when it finishes.","Hay otra tarea en curso. Inténtalo de nuevo cuando termine."));
+}
 bind("requirements-open",()=>fromSettings(()=>requirementsOpen()));bind("requirements-retry",()=>requirementsOpen());
-bind("requirements-close",()=>$("requirements-dialog").close());
+bind("requirements-close",()=>$("requirements-dialog").close());bind("requirements-prepare",requirementsPrepare);
 bind("requirements-restore",async()=>{$("requirements-dialog").close();await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));backupOpen("inspect");});
 requirementsOpen(true);
 let updateCheckTask=null,updateDialogRequest=0;
@@ -1208,8 +1254,8 @@ async function checkUpdates(manual=false) {
         let message=text("Service images are pinned to the versions tested with PostForge. Upstream releases are not installed automatically.","Las imágenes de los servicios están fijadas en versiones probadas con PostForge. Las versiones nuevas de los proveedores no se instalan automáticamente.");
         const evolution=services.evolution;
         if(evolution)message+="\nEvolution: "+evolution.installed+(evolution.update_available?" → "+evolution.latest:text(" (current)"," (actual)"))
-          +"\n"+text("WhatsApp runs on Evolution 2.3 with PostForge's device-linking fix. Evolution 2.4 and later require activating a free Evolution account, so PostForge stays on 2.3, which needs no account.",
-            "WhatsApp funciona con Evolution 2.3 y la corrección de vinculación de PostForge. Evolution 2.4 y posteriores exigen activar una cuenta gratuita de Evolution; por eso PostForge se mantiene en 2.3, que no necesita cuenta.");
+          +"\n"+text("Settings → WhatsApp engine chooses between the tested build with PostForge's fixes (no account) and Evolution's latest stable release (untested; from 2.4 on it needs a free Evolution account).",
+            "Ajustes → Motor de WhatsApp elige entre la versión probada con las correcciones de PostForge (sin cuenta) y la última versión estable de Evolution (sin probar; desde 2.4 necesita una cuenta gratuita de Evolution).");
         if(serviceUpdate)message+="\n"+text("Review a compatible PostForge release before changing service versions.","Revisa una versión compatible de PostForge antes de cambiar las versiones de los servicios.");
         $("updates-services").textContent=message;
       }
@@ -1281,11 +1327,18 @@ function backupControls(){
   $("backup-resume").hidden=!state.backupJob || !!state.backupBusy;
   $("backup-resume").disabled=!!state.backupBusy;
 }
+function backupWhatsAppNote(data){
+  const count=number=>number.toLocaleString(state.language==="es"?"es-EC":"en");
+  if(data.whatsapp_contacts_restored)return "\n"+text("WhatsApp: ","WhatsApp: ")+count(data.whatsapp_contacts_restored)+text(" Status contacts restored for the linked phone."," contactos de Estado restaurados para el teléfono vinculado.");
+  if(data.whatsapp_contacts)return "\n"+text("WhatsApp: link the same phone to bring back its ","WhatsApp: vincula el mismo teléfono para recuperar sus ")+count(data.whatsapp_contacts)+text(" Status contacts."," contactos de Estado.");
+  return "";
+}
 function backupComplete(action,data){
   if(action==="inspect"){
     if(data.file)state.backupPath=data.file;
     state.backupInspection=data;
-    $("backup-result").textContent=text("Verified backup","Respaldo verificado")+"\n"+data.rows+text(" database rows · "," registros · ")+data.media_files+text(" media files"," archivos")+"\n"+text("Gateway: ","Acceso seguro: ")+(data.gateway?"✓":"—")+text(" · Telegram: "," · Telegram: ")+(data.telegram?"✓":"—");
+    $("backup-result").textContent=text("Verified backup","Respaldo verificado")+"\n"+data.rows+text(" database rows · "," registros · ")+data.media_files+text(" media files"," archivos")+"\n"+text("Gateway: ","Acceso seguro: ")+(data.gateway?"✓":"—")+text(" · Telegram: "," · Telegram: ")+(data.telegram?"✓":"—")+"\n"+
+      (data.whatsapp_contacts?text("WhatsApp: ","WhatsApp: ")+data.whatsapp_contacts.toLocaleString(state.language==="es"?"es-EC":"en")+text(" Status contacts · they return when you link the same phone"," contactos de Estado · vuelven al vincular el mismo teléfono"):text("WhatsApp: link the phone by QR after restoring","WhatsApp: vincula el teléfono con QR después de restaurar"));
     ["backup-restore","backup-replace-row","backup-old-host-row"].forEach(id=>$(id).hidden=false);
     $("backup-old-host").checked=false;$("backup-replace").checked=false;
     $("backup-stage").textContent=text("Enter the passphrase again when ready to restore.","Ingresa otra vez la contraseña cuando vayas a restaurarlo.");
@@ -1293,7 +1346,7 @@ function backupComplete(action,data){
     $("backup-result").textContent=text("Verified encrypted backup saved:\n","Respaldo cifrado y verificado guardado:\n")+data.file+"\nSHA-256: "+data.sha256;
     $("backup-stage").textContent=text("Complete","Completado");
   }else{
-    backupClearInspection();$("backup-result").textContent=text("Restored. Services remain stopped. Before starting: verify the public URL, gateway login, channels and schedules. Check WhatsApp linking. Enable Telegram only after the previous host is stopped.","Restaurado. Los servicios siguen detenidos. Antes de iniciarlos, verifica la URL pública, el acceso seguro, los canales y los horarios. Revisa la vinculación de WhatsApp. Activa Telegram solo cuando el equipo anterior esté detenido.")+(data.rollback?"\n"+text("Rollback backup: ","Respaldo de recuperación: ")+data.rollback:"");
+    backupClearInspection();$("backup-result").textContent=text("Restored. Services remain stopped. Before starting: verify the public URL, gateway login, channels and schedules. Check WhatsApp linking. Enable Telegram only after the previous host is stopped.","Restaurado. Los servicios siguen detenidos. Antes de iniciarlos, verifica la URL pública, el acceso seguro, los canales y los horarios. Revisa la vinculación de WhatsApp. Activa Telegram solo cuando el equipo anterior esté detenido.")+backupWhatsAppNote(data)+(data.rollback?"\n"+text("Rollback backup: ","Respaldo de recuperación: ")+data.rollback:"");
   }
 }
 async function backupObserve(){

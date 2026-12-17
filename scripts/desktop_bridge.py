@@ -21,6 +21,12 @@ def dispatch(operation, payload):
         import service_control
         if operation == "services_action": return service_control.apply(payload)
         return service_control.task() if operation == "services_progress" else service_control.status()
+    if operation == "services_prepare":
+        import prepare_services, service_control
+        return prepare_services.run_from_app(service_control.progress)
+    if operation in ("evolution_engine", "evolution_engine_apply"):
+        import evolution_engine
+        return evolution_engine.apply(payload) if operation == "evolution_engine_apply" else evolution_engine.status()
     if operation in ("preferences","preferences_save"):
         import preferences
         return preferences.save(payload) if operation=="preferences_save" else preferences.status()

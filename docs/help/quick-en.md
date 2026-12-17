@@ -5,7 +5,7 @@ PostForge prepares publishing plans on your computer. You review the words, dest
 ## Start here
 
 1. Install the package for your system. On macOS use the `.pkg`; the ZIP also includes the app and public backend.
-2. Open **Settings → Check requirements**. Install missing tools from the provided official links, then start Docker.
+2. Open **Settings → Check requirements**. Install missing tools from the provided official links, then start Docker. **Download supported versions** gets the newest build of every service version this release supports, so the first start is quick; it starts nothing.
 3. Moving an existing installation? Use **Settings → Restore backup**. A fresh business installation still needs the advanced setup described in the technical guide.
 4. Open **Settings → Manage services** to start the configured stack. Check **Manage Postiz link** before opening Postiz.
 5. On Dashboard, choose **New post**.
@@ -68,7 +68,9 @@ The QR on screen refreshes by itself. If the phone says “Couldn't link device�
 
 If a Status can't be delivered, the dashboard holds it and says why. Choose **Send again** or **Discard**. PostForge never resends a Status on its own, because an interrupted send may already have reached some contacts.
 
-WhatsApp runs on Evolution API 2.3 with PostForge's device-linking fix. Evolution 2.4 and later require activating a free Evolution account, so PostForge stays on 2.3, which needs no account.
+WhatsApp runs on Evolution API, by default the 2.3.7 build tested with PostForge's fixes, which needs no account. Settings → WhatsApp engine can switch to Evolution's latest stable release instead. That release is untested with PostForge, and PostForge can't promise support for it. PostForge backs up the WhatsApp data before switching and keeps that backup, so Return to tested restores it if the newer release changed the data; messages and contacts received in between are not kept, and the phone may need linking again.
+
+Evolution 2.4 and later require activating a free Evolution account before WhatsApp works. After switching, open Evolution Manager from the WhatsApp engine window, paste the API key that Copy API key puts on your clipboard, and sign in to Evolution with email, Google or GitHub. Evolution then reports usage (message counts, features in use and this computer's IP address) to its developers every 5 minutes. Until activation, the dashboard and the WhatsApp window show WhatsApp as paused.
 
 **To post from WhatsApp:** keep publishing services running, open your own chat on the linked phone (your name or “Message yourself”), send the photo or video first (up to 10 minutes before), then a message that names a network and a time. Voice notes work too. PostForge replies in that chat; messages to anyone else are never read.
 
@@ -119,13 +121,16 @@ TryCloudflare’s temporary hostname can change after a connector restart. Synch
 1. On the old host, **Create backup**. Choose a destination and a passphrase of at least 12 characters. Videos can make the `.pfbackup` large.
 2. On the destination, **Restore backup → Choose backup file**, enter its passphrase and **Inspect backup**. Inspection changes no live data.
 3. Read the result, enter the passphrase again and confirm that the old publishing host is stopped. Replacing existing data requires an extra confirmation and rollback backup.
-4. After restore, services and Telegram remain paused. Check the public URL, gateway, channel sessions and timezone, then start services and explicitly enable Telegram. WhatsApp may need pairing again.
+4. After restore, services and Telegram remain paused. Check the public URL, gateway, channel sessions and timezone, then start services and explicitly enable Telegram.
+5. The WhatsApp session never moves with a backup, so link the phone again by QR. Backups keep the contacts behind the "all contacts" Status audience: linking the same phone brings them back.
+
+Backup encryption is built into the app; no separate OpenSSL is needed. Backups stay in the standard OpenSSL format.
 
 Closing the assistant does not cancel a running job. Reopening finds live progress. If progress reads fail, **Resume progress** reconnects to the same task; do not start a second restore. The passphrase is not retained and cannot be recovered.
 
 ## Updates, resources and cleanup
 
-Updates run at startup and every six hours. The tray marks an available update; a manual check also inspects components. macOS installs the matching client/runtime and refreshes configured services. Windows/Linux prepare a verified archive for manual replacement. Upstream Evolution versions require a tested compatibility update, not an arbitrary image replacement.
+Updates run at startup and every six hours. The tray marks an available update; a manual check also inspects components. macOS installs the matching client/runtime and refreshes configured services. Windows/Linux prepare a verified archive for manual replacement. PostForge updates the tested Evolution build itself; a newer Evolution release is an opt-in choice in Settings → WhatsApp engine.
 
 **Manage services** stops only this stack after confirming no scheduled/approved work is waiting. It pauses WhatsApp intake and leaves shared Docker/Ollama tools and other projects alone. Start it again before publishing. Telegram’s lightweight host receiver may stay available while the computer is awake. Automatic legacy Swift sleep/wake controls are not part of the Rust client. Keep the host awake for scheduled delivery.
 

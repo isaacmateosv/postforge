@@ -323,3 +323,12 @@ button.loading::after { content:""; position:absolute; inset:0; margin:auto; wid
 .callout.ok { background:#253a30; border-color:#527d65; color:#b6e5c7; }
 /* Narrow windows keep every header button on one line: the activity pill shrinks to its spinner. */
 @media(max-width:1000px) { .activity { padding:6px 8px; margin-right:4px; } #activity-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); } }
+/* WhatsApp engine choice */
+.engine-choices label > span { display:flex; flex-direction:column; gap:2px; }
+.engine-choices small { color:var(--muted); }
+.engine-choices label:has(input:disabled) { opacity:.72; cursor:default; }
+.engine-notice { white-space:pre-wrap; margin:16px 0; }
+#engine-progress { width:100%; accent-color:var(--blue); }
+#engine-activation .actions { margin-bottom:8px; }
+#wa-activate { margin-bottom:16px; }
+#requirements-progress { width:100%; accent-color:var(--blue); margin:4px 0 12px; }

@@ -59,13 +59,18 @@ jobs:
         with:
           node-version: "22"
       - name: Dialog accessibility and confirmation regression tests
-        run: node --test desktop/test/dialogs.test.cjs desktop/test/signed-media.test.cjs desktop/test/network-links.test.cjs desktop/test/composer-flow.test.cjs desktop/test/preferences-flow.test.cjs desktop/test/services-flow.test.cjs desktop/test/completion-timer.test.cjs desktop/test/media-feedback.test.cjs desktop/test/whatsapp-buttons.test.cjs desktop/test/backup-flow.test.cjs desktop/test/help-flow.test.cjs desktop/test/updates-flow.test.cjs
+        run: node --test desktop/test/dialogs.test.cjs desktop/test/signed-media.test.cjs desktop/test/network-links.test.cjs desktop/test/composer-flow.test.cjs desktop/test/preferences-flow.test.cjs desktop/test/services-flow.test.cjs desktop/test/completion-timer.test.cjs desktop/test/media-feedback.test.cjs desktop/test/whatsapp-buttons.test.cjs desktop/test/backup-flow.test.cjs desktop/test/help-flow.test.cjs desktop/test/updates-flow.test.cjs desktop/test/notices.test.cjs desktop/test/whatsapp-pairing.test.cjs desktop/test/engine-choice.test.cjs desktop/test/destinations-toggle.test.cjs desktop/test/requirements-services.test.cjs desktop/test/backup-whatsapp.test.cjs
       - name: Runtime, requirements and updater regression tests
         run: python -m unittest discover -s scripts -p test_service_refresh.py && python -m unittest discover -s scripts -p test_runtime_install.py && python -m unittest discover -s scripts -p test_requirements_check.py && python -m unittest discover -s scripts -p "test_desktop_update*.py"
       - name: Maintenance, preferences and service-control safety
-        run: python -m unittest discover -s scripts -p test_operation_guard.py && python -m unittest discover -s scripts -p test_preferences.py && python -m unittest discover -s scripts -p test_service_control.py
+        run: python -m unittest discover -s scripts -p test_operation_guard.py && python -m unittest discover -s scripts -p test_evolution_engine.py && python -m unittest discover -s scripts -p test_prepare_services.py && python -m unittest discover -s scripts -p test_backup_portability.py && python -m unittest discover -s scripts -p test_preferences.py && python -m unittest discover -s scripts -p test_service_control.py
       - name: Compile native client
         run: cargo build --release --locked --manifest-path desktop/Cargo.toml
+      - name: Built-in backup encryption opens and is opened by OpenSSL
+        env:
+          PM_DESKTOP_EXE: ${{ runner.os == 'Windows' && format('{0}\desktop\target\release\postforge-desktop.exe', github.workspace) || format('{0}/desktop/target/release/postforge-desktop', github.workspace) }}
+        run: python -m unittest -v test_backup_portability.BuiltInEncryption
+        working-directory: scripts
       - name: Package native artifact and notices
         run: python desktop/package.py --no-build
       - uses: actions/upload-artifact@v4
