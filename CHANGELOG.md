@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [2.1.1]
 
 - Long WhatsApp Status videos reach the whole audience again. Evolution 2.3.7 prepared and uploaded the video again for every group of 10 contacts, all at once, and ran out of memory after the first group; PostForge's Evolution patches now upload it once and send it to each group in turn
 - `broadcast-story.sh --resume-id` finishes a Status that reached only part of its audience under the same post, so **My status** keeps one entry and one viewer list instead of showing a second post
