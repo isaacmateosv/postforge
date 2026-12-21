@@ -2785,7 +2785,7 @@ dependencies = [
 
 [[package]]
 name = "postforge-desktop"
-version = "2.1.1"
+version = "2.1.2"
 dependencies = [
  "aes",
  "cbc",
