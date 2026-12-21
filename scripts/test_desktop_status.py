@@ -89,7 +89,8 @@ class DesktopStatusTests(unittest.TestCase):
         plan.update(youtube_mode='auto',youtube_trim=True)
         with patch.object(pmlib,'Postiz') as api, patch.object(pmlib,'normalize_media',return_value=('video','original.mp4')), \
              patch.object(pmlib,'is_short',return_value=False),patch.object(pmlib,'ffprobe',return_value=(205,'h264','aac',1920,1080)), \
-             patch.object(pmlib,'display_dimensions',return_value=(1920,1080)),patch.object(pmlib,'to_mp4') as trim:
+             patch.object(pmlib,'display_dimensions',return_value=(1920,1080)),patch.object(pmlib,'to_mp4') as trim, \
+             patch.object(pmlib,'append_log'):
             api.return_value.integrations.return_value=[{'id':'youtube','identifier':'youtube','name':'YouTube'}]
             api.return_value.upload.return_value={'id':'original','path':'/uploads/original.mp4'}
             api.return_value.create_draft.return_value=[{'postId':'synthetic'}]

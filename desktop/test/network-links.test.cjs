@@ -33,15 +33,13 @@ function applyFixture(checked){
   const state={history:[review],selected:0,network:{url:'https://old.example.org'}};
   const context={state,$,current:()=>state.history[0],text:en=>en,modal:async()=>true,engine:async()=>({}),networkCheck:async()=>{state.network=checked;return checked;},networkCallbacks(){},friendlyError:String,document:{querySelectorAll:()=>[]},networkLinkView:{update(){}}};
   vm.createContext(context);
-  vm.runInContext(code.slice(code.indexOf('function reviewNeedsNetworkRefresh('),code.indexOf('function updateVersionControls(')),context);
   vm.runInContext(code.slice(code.indexOf('async function networkApply('),code.indexOf('bind("network-open"')),context);
   return {context,state,review,$};
 }
-test('synchronization keeps caption history and requires a fresh review for a changed origin',async()=>{
+test('a link change keeps the plan under review as it is, ready to send with the new link',async()=>{
   const f=applyFixture({url:'https://new.example.org',reachable:true,needs_sync:false});await f.context.networkApply();
   assert.equal(f.state.history[0],f.review);assert.equal(f.review.caption,'Keep my edits');
-  assert.match(f.$('network-result').textContent,/caption is kept.*fresh review/);
-  assert.equal(f.context.reviewNeedsNetworkRefresh(f.review.plan,f.state.network),true);
+  assert.match(f.$('network-result').textContent,/✓ Public access verified/);assert.doesNotMatch(f.$('network-result').textContent,/fresh review/);
 });
 test('apply never claims public verification when the follow-up check fails or still needs sync',async()=>{
   for(const checked of [null,{reachable:false},{reachable:true,needs_sync:true}]){

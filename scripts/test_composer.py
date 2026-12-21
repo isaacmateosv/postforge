@@ -57,6 +57,8 @@ class ComposerTests(unittest.TestCase):
         self.assertEqual(first, receipt)
         self.assertTrue(second["already_submitted"])
         run.assert_called_once()
+        with self.assertRaisesRegex(pmlib.PMError, "already sent"):
+            composer.revise(self.env, original["review_id"], "A late edit")
 
     def test_partial_failure_is_held_for_review(self):
         preview = self.preview()
@@ -66,13 +68,54 @@ class ComposerTests(unittest.TestCase):
             with self.assertRaisesRegex(pmlib.PMError, "needs review"):
                 composer.submit(self.env, preview["review_id"], "schedule")
         run.assert_called_once()
+        # The time cannot be moved either: some posts may exist, so a fresh plan covers what is missing.
+        with self.assertRaisesRegex(pmlib.PMError, "may have created some posts"):
+            composer.revise(self.env, preview["review_id"], post_at=self.fields["post_at"])
 
-    def test_changed_public_origin_requires_new_review(self):
-        preview=self.preview()
-        with patch.object(composer.plan_post,'run') as run:
-            with self.assertRaisesRegex(pmlib.PMError,'public URL changed'):
-                composer.submit(dict(self.env,FRONTEND_URL='https://new.example.org'),preview['review_id'],'draft')
-        run.assert_not_called()
+    def test_a_send_refused_before_anything_was_created_can_be_sent_again(self):
+        preview = self.preview()
+        refused = pmlib.PMError("Public media access is not ready. No posts were created.")
+        refused.nothing_created = True
+        with patch.object(composer.plan_post, "run", side_effect=refused):
+            with self.assertRaisesRegex(pmlib.PMError, "No posts were created"):
+                composer.submit(self.env, preview["review_id"], "schedule")
+        later = (datetime.now(timezone.utc) + timedelta(days=2)).replace(microsecond=0).isoformat()
+        moved = composer.revise(self.env, preview["review_id"], post_at=later)
+        with patch.object(composer.plan_post, "run", return_value={"drafts": [{"post_id": "synthetic"}]}) as run:
+            receipt = composer.submit(self.env, moved["review_id"], "schedule")
+        run.assert_called_once()
+        self.assertEqual(receipt["drafts"], [{"post_id": "synthetic"}])
+
+    def test_publishing_run_tells_a_refusal_that_created_nothing_from_a_partial_send(self):
+        import contextlib
+        plan_post = composer.plan_post
+        def stops_before_posting(env, p, dry_run, schedule, progress):
+            raise pmlib.PMError("Public media access is not ready.")
+        def stops_while_posting(env, p, dry_run, schedule, progress):
+            progress["creating"] = True
+            raise pmlib.PMError("provider error")
+        with patch.object(plan_post.operation_guard, "maintenance", lambda root: contextlib.nullcontext()):
+            for fake, created_nothing in ((stops_before_posting, True), (stops_while_posting, False)):
+                with patch.object(plan_post, "_run", fake), self.assertRaises(pmlib.PMError) as caught:
+                    plan_post.run(self.env, {}, False, schedule=True)
+                self.assertIs(plan_post.nothing_created(caught.exception), created_nothing)
+        busy = plan_post.operation_guard.Busy("Another backup, migration or publishing task is running.")
+        with patch.object(plan_post.operation_guard, "maintenance", side_effect=busy), self.assertRaises(ValueError) as caught:
+            plan_post.run(self.env, {}, False)
+        self.assertTrue(plan_post.nothing_created(caught.exception))
+
+    def test_a_link_renewed_since_review_needs_no_new_plan(self):
+        preview = self.preview()
+        renewed = dict(self.env, FRONTEND_URL="https://new.example.org")
+        later = (datetime.now(timezone.utc) + timedelta(days=2)).replace(microsecond=0).isoformat()
+        moved = composer.revise(renewed, preview["review_id"], post_at=later)
+        self.assertEqual(moved["plan"]["public_origin"], "https://new.example.org")
+        self.assertEqual(moved["plan"]["caption"], self.plan["caption"])
+        with patch.object(composer.plan_post, "run", return_value={"drafts": []}) as run:
+            composer.submit(renewed, moved["review_id"], "schedule")
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[0]["FRONTEND_URL"], "https://new.example.org")
+        self.assertEqual(run.call_args.args[1]["reviewed_caption"], self.plan["caption"])
 
     def test_changed_media_requires_new_review(self):
         media = self.root / "synthetic.mp4"

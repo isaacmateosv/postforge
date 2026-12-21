@@ -11,9 +11,18 @@ test('TikTok handoff stays visible for copying instead of automatically navigati
 test('an older ignored network response cannot decide which Postiz link to open',async()=>{const f=fixture(),latest={url:'https://current.example',needs_sync:true};f.state.network=latest;f.engine=async()=>({url:'https://stale.example',reachable:true});f.renderNetworkStatus=()=>false;load(f,'async function networkCheck(', 'async function networkOpen(');assert.equal(await f.networkCheck(),latest);});
 
 test('an open caption edit blocks submission and caption navigation until applied or cancelled',async()=>{
- const f=fixture();f.state.history=[{plan:{direct_schedule_available:true}}];f.state.selected=0;f.$('caption-editor').hidden=false;f.reviewNeedsNetworkRefresh=()=>false;
+ const f=fixture();f.state.history=[{plan:{direct_schedule_available:true}}];f.state.selected=0;f.$('caption-editor').hidden=false;
  load(f,'function updateVersionControls(', 'function navigateVersion(');f.updateVersionControls();for(const id of ['create','schedule','another','previous','next'])assert.equal(f.$(id).disabled,true);
  f.$('caption-editor').hidden=true;f.updateVersionControls();assert.equal(f.$('create').disabled,false);assert.equal(f.$('another').disabled,false);
+});
+
+test('a renewed public link leaves a reviewed plan sendable; only an unapplied change holds it',()=>{
+ const f=fixture();f.state.history=[{plan:{direct_schedule_available:true,public_origin:'https://old.example.org'}}];f.state.selected=0;f.$('caption-editor').hidden=true;
+ load(f,'function updateVersionControls(', 'function navigateVersion(');
+ f.state.network={url:'https://new.example.org',reachable:true,needs_sync:false};f.updateVersionControls();
+ assert.equal(f.$('schedule').disabled,false);assert.equal(f.$('create').disabled,false);
+ f.state.network={url:'https://new.example.org',needs_sync:true};f.updateVersionControls();
+ assert.equal(f.$('schedule').disabled,true);assert.equal(f.$('create').disabled,true);
 });
 
 test('About reports the running app version even when the backend differs or is offline',async()=>{

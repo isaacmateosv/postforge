@@ -491,12 +491,29 @@ def verify_public_media_origin(env):
         raise PMError('Public media access is not ready. No posts were created. Open Postiz link & access, check again and use the detected link instead of requesting another one. / El acceso público a los archivos no está listo. No se creó ninguna publicación. Abre Enlace y acceso a Postiz, comprueba otra vez y usa el enlace detectado en lugar de pedir otro.')
 
 
+def nothing_created(error):
+    """True when a failed run stopped before it could create any post or WhatsApp Status."""
+    return getattr(error, "nothing_created", False) is True
+
+
 def run(env, p, dry_run, schedule=False):
-    with operation_guard.maintenance(pmlib.ROOT):
-        return _run(env,p,dry_run,schedule)
+    progress = {"creating": False}
+    try:
+        with operation_guard.maintenance(pmlib.ROOT):
+            return _run(env, p, dry_run, schedule, progress)
+    except Exception as error:
+        # Until the first post is requested a failure leaves nothing in Postiz or the WhatsApp
+        # queue (uploaded media only waits unused in the library), so the same plan can be sent again.
+        if not progress["creating"]:
+            try:
+                error.nothing_created = True
+            except AttributeError:
+                pass
+        raise
 
 
-def _run(env, p, dry_run, schedule=False):
+def _run(env, p, dry_run, schedule=False, progress=None):
+    progress = {} if progress is None else progress
     result = {"when_local": p["when"].strftime("%a %d %b %Y %H:%M"), "when_utc": p["when"].astimezone(timezone.utc).isoformat(),
               "networks": p["networks"], "lang": p["lang"], "notes": list(p["notes"]), "warnings": [], "drafts": [],
               "dry_run": dry_run, "scheduled": schedule}
@@ -769,7 +786,7 @@ def _run(env, p, dry_run, schedule=False):
                 def signed_items(items):
                     output = [dict(item, path=media_links.signed_url(media_key, env["FRONTEND_URL"], item["path"], expiry)) for item in items]
                     if not all(media_links.serves_media(item["path"]) for item in output):
-                        raise PMError("Secure media delivery could not be verified. No posts were created. Check public access, synchronize a changed URL, and prepare a fresh review. / No se pudo verificar la entrega segura de archivos. No se creó ninguna publicación. Revisa el acceso público, sincroniza la URL si cambió y prepara una revisión nueva.")
+                        raise PMError("Secure media delivery could not be verified. No posts were created. Check public access, then send the plan again. / No se pudo verificar la entrega segura de archivos. No se creó ninguna publicación. Revisa el acceso público y vuelve a enviar el plan.")
                     return output
                 media = signed_items(media)
                 story_media = signed_items(story_media)
@@ -780,6 +797,7 @@ def _run(env, p, dry_run, schedule=False):
                 raise PMError(str(exc)) from exc
         whatsapp_requested = any(network == "whatsapp" for network, _, _ in usable)
         whatsapp_post_ids = []
+        progress["creating"] = True
         for (network, channel, item_placement), mode in zip(usable, modes):
             if network == "whatsapp":
                 result["drafts"].append({"network": network, "channel": "WhatsApp Status", "post_id": None,

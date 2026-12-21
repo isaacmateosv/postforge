@@ -114,7 +114,7 @@ La autorización de cada red social es una conexión separada dentro de Postiz.
 
 Un dominio nuevo puede pedir los dos accesos del navegador otra vez sin invalidar todos los tokens de redes sociales. Cuando una cuenta realmente requiera reconexión, actualiza primero su redirección OAuth correspondiente. Las URL de redirección son ajustes para copiar, no páginas para visitar. Los dos conectores de Instagram usan redirecciones distintas.
 
-El dominio temporal de TryCloudflare puede cambiar al reiniciar el conector. Sincroniza la dirección detectada en lugar de rotarla repetidamente. Un túnel con nombre y dominio propio evita ese cambio habitual. Después de cambiar el dominio, conserva tus ediciones y prepara una revisión nueva antes de enviar enlaces de archivos antiguos.
+El dominio temporal de TryCloudflare puede cambiar al reiniciar el conector, y Cloudflare elimina uno que pasa un tiempo desconectado. El agente de PostForge en segundo plano cambia a un enlace nuevo y renueva uno eliminado por sí solo; las publicaciones programadas y un plan en revisión siguen funcionando con el enlace nuevo. Un túnel con nombre y dominio propio evita ese cambio habitual.
 
 ## Respaldo y traslado
 

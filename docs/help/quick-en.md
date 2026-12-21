@@ -114,7 +114,7 @@ Social-account authorization is a separate connection inside Postiz.
 
 A changed hostname may require the two browser logins again without invalidating every social token. When reconnection is actually needed, update that provider’s matching OAuth callback first. Callback URLs are settings to copy, not pages to visit. Instagram’s two connectors have different callbacks.
 
-TryCloudflare’s temporary hostname can change after a connector restart. Synchronize the detected link instead of repeatedly rotating it. A named tunnel and your own domain avoid that routine change. After a hostname change, keep your caption edits and prepare a fresh review before submitting old media links.
+TryCloudflare’s temporary hostname can change after a connector restart, and Cloudflare deletes one that stays disconnected for a while. PostForge’s background agent switches to a changed link and renews a deleted one by itself; scheduled posts and a plan under review keep working with the new link. A named tunnel and your own domain avoid that routine change.
 
 ## Backup & Move
 

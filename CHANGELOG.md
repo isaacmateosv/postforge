@@ -5,6 +5,8 @@
 - A temporary (TryCloudflare) Postiz link renews itself. Cloudflare deletes a quick tunnel that stays disconnected for a while, after a network drop or while the computer sleeps, and until now publishing stopped until someone requested a new link. The background agent now checks the link every minute. When Cloudflare has deleted it, or it has not answered for 10 minutes, the agent requests a new one, moves scheduled posts' media to the new address and sends the new link on Telegram. When the tunnel restarts with a new address, the agent switches to it. It never renews while the computer is offline or Postiz is stopped, waits while a post is publishing, and backs off after failed attempts
 - Scheduled posts no longer block a public link change. Postiz reads each post and its media links when it publishes, and the change moves those links to the new address, so only a post that is publishing or due within 5 minutes holds it back
 - The app says when PostForge is renewing the link instead of asking you to fix it, and posting during a renewal explains that no posts were created and to try again in a few minutes
+- A batch refused before anything was created, for example while the public link was down, stays reviewed: change its time or send it again. Until now the composer locked it as if it might have half-published and said “This plan has already been submitted”, so the only way out was preparing it again from the start
+- A plan under review keeps working when the public link changes. Sending it uploads the media again and signs every link for the current address, keeping the reviewed caption, YouTube title and accounts; before, any link change meant preparing a fresh plan
 
 ## [2.1.1]
 

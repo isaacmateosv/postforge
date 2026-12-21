@@ -424,9 +424,6 @@ function renderCopy() {
 
 }
 
-function reviewNeedsNetworkRefresh(plan,network) {
-  return !!(plan?.public_origin && network?.url && plan.public_origin!==network.url);
-}
 function updateVersionControls() {
   const editing=!$("caption-editor").hidden;
   $("another").disabled=state.busy || editing;
@@ -434,7 +431,9 @@ function updateVersionControls() {
   $("previous").disabled = state.busy || editing || state.selected <= 0;
   $("next").disabled = state.busy || editing || state.selected >= state.history.length - 1;
   $("version").textContent = (state.selected + 1) + text(" of ", " de ") + state.history.length;
-  const stale=reviewNeedsNetworkRefresh(current()?.plan,state.network) || !!state.network?.needs_sync;
+  // A renewed link needs no new review (sending signs media for the current link); only a link
+  // change still waiting to be applied holds sending back, and the agent applies it within a minute.
+  const stale=!!state.network?.needs_sync;
   $("schedule").disabled = state.busy || editing || stale || !current()?.plan.direct_schedule_available;
   $("create").disabled = state.busy || editing || stale || state.selected < 0;
 }
@@ -1607,7 +1606,7 @@ async function networkApply(rotate=false,synchronize=false){
   if(!confirmed)return;
   state.networkBusy=true;globalThis.updateTray?.();$("network-result").classList?.add("working");document.querySelectorAll("#network-dialog input,#network-dialog select,#network-dialog button").forEach(node=>node.disabled=true);
   $("network-result").textContent=text("Applying configuration and verifying the gateway. This can take a few minutes. Keep this window open.","Aplicando la configuración y verificando el gateway. Puede tardar unos minutos. Mantén esta ventana abierta.");
-  try{await engine("network_apply",{provider,custom_domain:$("network-domain").value,ngrok_domain:$("network-ngrok-domain").value,token:$("network-token").value,rotate,confirm:true});$("network-token").value="";state.options=await engine("options");const checked=await networkCheck(true);if(checked?.reachable && !checked.needs_sync){$("network-result").textContent=reviewNeedsNetworkRefresh(current()?.plan,checked)?text("✓ Public access verified. Your caption is kept. Copy any edits and prepare a fresh review for the new URL before posting.","✓ Acceso público verificado. Se conserva tu texto. Copia cualquier edición y prepara una revisión nueva para la URL actual antes de publicar."):text("✓ Public access verified. Open Postiz with this link. Keep working social accounts connected; update a callback only before a needed reconnection.","✓ Acceso público verificado. Abre Postiz con este enlace. Conserva las cuentas que funcionan; actualiza una redirección solo antes de una reconexión necesaria.");networkCallbacks(checked.url);}}
+  try{await engine("network_apply",{provider,custom_domain:$("network-domain").value,ngrok_domain:$("network-ngrok-domain").value,token:$("network-token").value,rotate,confirm:true});$("network-token").value="";state.options=await engine("options");const checked=await networkCheck(true);if(checked?.reachable && !checked.needs_sync){$("network-result").textContent=text("✓ Public access verified. Open Postiz with this link. Keep working social accounts connected; update a callback only before a needed reconnection.","✓ Acceso público verificado. Abre Postiz con este enlace. Conserva las cuentas que funcionan; actualiza una redirección solo antes de una reconexión necesaria.");networkCallbacks(checked.url);}}
   catch(error){$("network-result").textContent=friendlyError(error);}
   finally{state.networkBusy=false;globalThis.updateTray?.();$("network-result").classList?.remove("working");document.querySelectorAll("#network-dialog input,#network-dialog select,#network-dialog button").forEach(node=>node.disabled=false);if(state.network){networkLinkView.update(state.network,{busy:false,lang:state.language,placeholder:text("Use the detected link first","Primero usa el enlace detectado")});$("network-postiz").disabled=!state.network.reachable || !!state.network.needs_sync;}}
 }
@@ -1638,9 +1637,7 @@ async function checkPublicAccess(){
   state.publicCheckPending=true;
   try{
     const result=await engine("network_status");if(!renderNetworkStatus(result))return;
-    const stale=reviewNeedsNetworkRefresh(current()?.plan,result);
-    networkNotice(result.reachable && !result.needs_sync && !stale ? null
-      : stale && !result.needs_sync ? ()=>text("Public URL updated · your caption is kept; prepare a fresh review before posting","URL pública actualizada · se conserva tu texto; prepara una revisión nueva antes de publicar")
+    networkNotice(result.reachable && !result.needs_sync ? null
       : result.auto_renew?.active ? (result.needs_sync ? ()=>text("Public URL changed · PostForge is switching to it automatically","La URL pública cambió · PostForge la está actualizando automáticamente")
         : ()=>text("Postiz’s public link dropped · PostForge is renewing it automatically","El enlace público de Postiz se cayó · PostForge lo está renovando automáticamente"))
       : result.needs_sync ? ()=>text("Public URL changed · synchronize it before publishing","La URL pública cambió · sincronízala antes de publicar")

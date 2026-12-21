@@ -155,12 +155,18 @@ def issue_ticket(data, result, family, expected):
     return {"review_id": identifier, "plan": result}
 
 
+SENT = "This plan was already sent. Check the calendar. / Este plan ya se envió. Revisa el calendario."
+HELD = ("This plan's last send stopped partway and may have created some posts. Check the calendar, then prepare "
+        "a fresh plan for anything missing. / El último envío de este plan se detuvo a medias y pudo crear algunas "
+        "publicaciones. Revisa el calendario y prepara un plan nuevo para lo que falte.")
+
+
 def revise(env, identifier, edited=None, youtube_title=None, regenerate_title=False, post_at=None):
     ticket = load_ticket(identifier)
     with file_lock.exclusive(str(path_for(ticket["family"])) + ".lock"), operation_guard.maintenance(pmlib.ROOT):
         state = json.loads(path_for(ticket["family"]).read_text())
         if state["state"] != "review":
-            raise pmlib.PMError("This plan has already been submitted. Check the calendar.")
+            raise pmlib.PMError(SENT if state["state"] == "completed" else HELD)
         if ticket.get("pipeline_revision") != PIPELINE_REVISION:
             raise pmlib.PMError("The planner changed. Check saved posts, then prepare a fresh plan. / El planificador cambió. Revisa las publicaciones guardadas y prepara otro plan.")
         data = ticket["fields"]
@@ -172,7 +178,8 @@ def revise(env, identifier, edited=None, youtube_title=None, regenerate_title=Fa
             delivery = build_plan(env, data)
             result = dict(copy.deepcopy(ticket["plan"]),
                           when_utc=delivery["when"].astimezone(timezone.utc).isoformat(),
-                          when_local=delivery["when"].strftime("%a %d %b %Y %H:%M"))
+                          when_local=delivery["when"].strftime("%a %d %b %Y %H:%M"),
+                          public_origin=env.get("FRONTEND_URL", ""))
             return issue_ticket(data, result, ticket["family"], signature(data))
         if regenerate_title:
             result = copy.deepcopy(ticket["plan"])
@@ -191,6 +198,8 @@ def revise(env, identifier, edited=None, youtube_title=None, regenerate_title=Fa
         else:
             with pmlib.Job("compose-caption", "Revise a caption"):
                 result = plan_post.revise_copy(env, ticket["plan"], instruction, edited)
+        # The link a send would use now; older app versions hold sending until it matches the current one.
+        result["public_origin"] = env.get("FRONTEND_URL", "")
         return issue_ticket(data, result, ticket["family"], ticket["signature"])
 
 
@@ -207,8 +216,8 @@ def submit(env, identifier, mode):
             raise pmlib.PMError("Submission needs review. Check Postiz before preparing another batch.")
         if ticket.get("pipeline_revision") != PIPELINE_REVISION:
             raise pmlib.PMError("The planner changed. Check saved posts, then prepare a fresh plan. / El planificador cambió. Revisa las publicaciones guardadas y prepara otro plan.")
-        if ticket["plan"].get("public_origin", "") != env.get("FRONTEND_URL", ""):
-            raise pmlib.PMError("The public URL changed. Prepare a fresh plan. / La URL pública cambió. Prepara un plan nuevo.")
+        # A public link renewed since the review needs no new plan: the run below checks that the current
+        # link works, uploads the media again and signs every link for it, keeping the reviewed copy.
         data = fields(ticket["fields"])
         if signature(data) != ticket["signature"]:
             raise pmlib.PMError("An attached file changed. Prepare a fresh plan.")
@@ -223,11 +232,16 @@ def submit(env, identifier, mode):
             raise pmlib.PMError("Prepare a fresh preview to confirm the connected accounts.")
         p["reviewed_integrations"] = list({target["integration_id"] for target in targets})
         write_record(family_path, {"state": "submitting", "created_at": time.time()})
+        started = False
         try:
             with pmlib.Job("compose-submit", "Submit a reviewed plan"):
+                started = True
                 result = plan_post.run(env, p, False, schedule=(mode == "schedule"))
-        except Exception:
-            write_record(family_path, {"state": "needs_review", "created_at": time.time()})
+        except Exception as error:
+            # A send refused before anything was created (an unreachable public link, say) keeps the
+            # plan as reviewed so it can be sent again; a later failure may have created posts.
+            retry = not started or plan_post.nothing_created(error)
+            write_record(family_path, {"state": "review" if retry else "needs_review", "created_at": time.time()})
             raise
         write_record(family_path, {"state": "completed", "created_at": time.time(), "receipt": result})
         return result

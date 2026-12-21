@@ -14,7 +14,7 @@ The **gateway login** protects access to the installation. The **Postiz login** 
 
 When a social account actually requires reconnection, check the public link first. If the address changed, copy its matching callback into that provider’s developer app, then open Postiz and reconnect the existing channel. Do not delete and re-add a healthy channel. Instagram through Facebook Login and Instagram Standalone use different callbacks; the selected account’s guide shows the matching one. Callback URLs are settings to copy, not login pages to visit.
 
-Domain/provider changes and requesting a different random link live under **Advanced · domain and tunnel settings**. Rotation is not a token-renewal command. To avoid random addresses, configure a named tunnel with your own domain. Encrypted migration keeps that profile; a temporary hostname is not portable. After any origin change, keep caption edits and prepare a fresh review before submission.
+Domain/provider changes and requesting a different random link live under **Advanced · domain and tunnel settings**. Rotation is not a token-renewal command. To avoid random addresses, configure a named tunnel with your own domain. Encrypted migration keeps that profile; a temporary hostname is not portable. A plan under review survives an origin change: sending it uploads the media again and signs every link for the current address.
 
 ```text
 Postiz link ready? ── no ──→ Check again / use detected link
