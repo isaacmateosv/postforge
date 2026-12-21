@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+- A temporary (TryCloudflare) Postiz link renews itself. Cloudflare deletes a quick tunnel that stays disconnected for a while, after a network drop or while the computer sleeps, and until now publishing stopped until someone requested a new link. The background agent now checks the link every minute. When Cloudflare has deleted it, or it has not answered for 10 minutes, the agent requests a new one, moves scheduled posts' media to the new address and sends the new link on Telegram. When the tunnel restarts with a new address, the agent switches to it. It never renews while the computer is offline or Postiz is stopped, waits while a post is publishing, and backs off after failed attempts
+- Scheduled posts no longer block a public link change. Postiz reads each post and its media links when it publishes, and the change moves those links to the new address, so only a post that is publishing or due within 5 minutes holds it back
+- The app says when PostForge is renewing the link instead of asking you to fix it, and posting during a renewal explains that no posts were created and to try again in a few minutes
+
 ## [2.1.1]
 
 - Long WhatsApp Status videos reach the whole audience again. Evolution 2.3.7 prepared and uploaded the video again for every group of 10 contacts, all at once, and ran out of memory after the first group; PostForge's Evolution patches now upload it once and send it to each group in turn

@@ -1534,7 +1534,7 @@ function networkFields(){
   const provider=$("network-provider").value;
   $("network-custom-fields").hidden=provider!=="cloudflare";$("network-ngrok-fields").hidden=provider!=="ngrok";
   $("network-rotate").hidden=provider!=="trycloudflare";
-  $("network-hint").textContent=provider==="trycloudflare"?text("Temporary link: it changes when the tunnel connector restarts. PostForge detects the new address; use Use detected link to update it. For a permanent address, configure your own domain. No uptime guarantee.","Enlace temporal: cambia cuando se reinicia el conector del túnel. PostForge detecta la dirección nueva; pulsa Usar enlace detectado para actualizarla. Para una dirección permanente, configura tu dominio. No tiene garantía de disponibilidad."):provider==="cloudflare"?text("A named tunnel keeps your domain stable. You can return to TryCloudflare without erasing these settings.","Un túnel con nombre mantiene tu dominio estable. Puedes volver a TryCloudflare sin borrar estos ajustes."):text("Uses your saved ngrok domain and credentials. The account must have bandwidth available.","Usa el dominio y las credenciales guardados de ngrok. La cuenta debe tener ancho de banda disponible.");
+  $("network-hint").textContent=provider==="trycloudflare"?text("Temporary link: Cloudflare can drop or change it at any time. While services run, PostForge notices within a minute and renews it by itself, moving scheduled posts to the new address. For a permanent address, configure your own domain. No uptime guarantee.","Enlace temporal: Cloudflare puede cortarlo o cambiarlo en cualquier momento. Mientras los servicios estén activos, PostForge lo detecta en un minuto y lo renueva por sí solo, moviendo las publicaciones programadas a la dirección nueva. Para una dirección permanente, configura tu dominio. No tiene garantía de disponibilidad."):provider==="cloudflare"?text("A named tunnel keeps your domain stable. You can return to TryCloudflare without erasing these settings.","Un túnel con nombre mantiene tu dominio estable. Puedes volver a TryCloudflare sin borrar estos ajustes."):text("Uses your saved ngrok domain and credentials. The account must have bandwidth available.","Usa el dominio y las credenciales guardados de ngrok. La cuenta debe tener ancho de banda disponible.");
 }
 const copyFeedbackTimers=new WeakMap();
 let copyNoticeTimer;
@@ -1641,6 +1641,8 @@ async function checkPublicAccess(){
     const stale=reviewNeedsNetworkRefresh(current()?.plan,result);
     networkNotice(result.reachable && !result.needs_sync && !stale ? null
       : stale && !result.needs_sync ? ()=>text("Public URL updated · your caption is kept; prepare a fresh review before posting","URL pública actualizada · se conserva tu texto; prepara una revisión nueva antes de publicar")
+      : result.auto_renew?.active ? (result.needs_sync ? ()=>text("Public URL changed · PostForge is switching to it automatically","La URL pública cambió · PostForge la está actualizando automáticamente")
+        : ()=>text("Postiz’s public link dropped · PostForge is renewing it automatically","El enlace público de Postiz se cayó · PostForge lo está renovando automáticamente"))
       : result.needs_sync ? ()=>text("Public URL changed · synchronize it before publishing","La URL pública cambió · sincronízala antes de publicar")
       : ()=>text("Public access could not be verified · check it before publishing","No se pudo verificar el acceso público · revísalo antes de publicar"));
   }

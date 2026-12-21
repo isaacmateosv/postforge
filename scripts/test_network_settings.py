@@ -129,4 +129,42 @@ class NetworkTests(unittest.TestCase):
         self.assertIsNone(net.QUICK.search('https://safe.trycloudflare.com.attacker.example'))
         self.assertEqual(net.QUICK.search('URL https://some-test.trycloudflare.com |').group(),'https://some-test.trycloudflare.com')
 
+    def test_scheduled_posts_block_a_switch_only_while_one_may_be_publishing(self):
+        import whatsapp_pending
+        from contextlib import nullcontext
+        client=type('Client',(),{'org_id':'org'})()
+        with tempfile.TemporaryDirectory() as folder:
+            for count,blocked in (('0',False),('1',True)):
+                with patch.object(net.operation_guard,'assert_idle'),patch.object(net.pmlib,'Postiz',return_value=client),patch.object(net.pmlib,'psql',return_value=[[count]]) as sql,patch.object(net.pmlib,'JOBS_DIR',folder),patch.object(whatsapp_pending,'_queue_lock',return_value=nullcontext()),patch.object(whatsapp_pending,'_read',return_value=[]):
+                    if blocked:
+                        with self.assertRaisesRegex(net.Busy,'publishing'):net.guard_idle({})
+                    else:self.assertEqual(net.guard_idle({}),'org')
+                query=sql.call_args.args[0]
+                self.assertIn("state='QUEUE'",query)
+                self.assertIn("interval '30 minutes'",query);self.assertIn("interval '5 minutes'",query)
+
+    def test_automatic_renewal_keeps_the_agent_running_and_tells_busy_from_failure(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);self.fixture(root)
+            with patch.object(net,'ROOT',root),patch.object(net.pmlib,'load_env',return_value={}),patch.object(net,'guard_idle',return_value='org'),patch.object(net.tunnel,'probe',return_value=b'Postiz'),patch.object(net.tunnel,'compose'),patch.object(net,'quick_url',return_value='https://auto-test-url.trycloudflare.com'),patch.object(net.tunnel,'apply_services'),patch.object(net.tunnel,'wait_until_ready'),patch.object(net,'rebase_media') as media,patch.object(net,'reload_agent') as reload:
+                result=net.apply({'provider':'trycloudflare','rotate':True,'confirm':True,'auto':True})
+            reload.assert_not_called()
+            media.assert_called_once_with({},'org','https://old.example.org','https://auto-test-url.trycloudflare.com')
+            self.assertTrue(json.loads((root/'run/network-last-change.json').read_text())['auto'])
+            self.assertFalse(result['auto_renew']['active'])
+        for raised,busy in ((net.Busy('A scheduled post is publishing. / Una publicación se está publicando.'),True),(BlockingIOError(),True),(RuntimeError('Docker could not apply. / Docker no pudo aplicar.'),False)):
+            with patch.object(net,'apply',side_effect=raised):outcome=net.auto_apply(True)
+            self.assertEqual((outcome['ok'],outcome['busy']),(False,busy))
+            self.assertTrue(outcome['error']);self.assertNotIn(' / ',outcome['error'])
+        renewed={'url':'https://new-auto.trycloudflare.com','previous_url':'https://old-auto.trycloudflare.com'}
+        with patch.object(net,'apply',return_value=dict(renewed,provider='trycloudflare')) as apply:
+            self.assertEqual(net.auto_apply(False),dict(renewed,ok=True))
+        apply.assert_called_once_with({'provider':'trycloudflare','rotate':False,'confirm':True,'auto':True})
+
+    def test_public_media_preflight_says_when_the_link_is_renewing_itself(self):
+        import plan_post
+        with patch.object(net,'status',return_value={'url':'https://configured.example','needs_sync':False,'reachable':False,'auto_renew':{'active':True}}):
+            with self.assertRaisesRegex(plan_post.PMError,'No posts were created. PostForge is renewing'):
+                plan_post.verify_public_media_origin({'FRONTEND_URL':'https://configured.example'})
+
 if __name__=='__main__':unittest.main()

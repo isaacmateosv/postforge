@@ -120,6 +120,7 @@ def run():
         from telegram_actions import Actions
         from telegram_flow import Conversation
         actions = Actions(pmlib.load_env(), call, token, lambda: send_status(call, owner, es))
+        actions.notify = lambda text: call("sendMessage", chat_id=owner, text=text)
         conversation = Conversation(STATE.with_name("conversation-" + token.split(":", 1)[0] + ".json"),
                                     owner, es, actions, call, composer.write_record)
 

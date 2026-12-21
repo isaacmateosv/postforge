@@ -82,3 +82,19 @@ test('Use detected link keeps the active provider even while advanced fields are
   f.context.engine=async(op,payload)=>{if(op==='network_apply')request=payload;return {};};
   await f.context.networkApply(false,true);assert.equal(request.provider,'trycloudflare');assert.equal(request.rotate,false);
 });
+
+test('a dropped temporary link reads as renewing while the agent keeps it alive',()=>{
+  const g=guidance(),down={url:'https://old.example.org',reachable:false,needs_sync:false};
+  const manual=g.describe(down,'en');
+  assert.equal(manual.kind,'unavailable');assert.match(manual.detail,/Start services so PostForge can renew/);
+  const waiting=g.describe({...down,auto_renew:{active:true,state:'waiting'}},'en');
+  assert.equal(waiting.kind,'renewing');assert.equal(waiting.sync,false);assert.match(waiting.title,/PostForge is renewing it/);
+  assert.match(g.describe({...down,auto_renew:{active:true,state:'renewing'}},'en').detail,/Requesting a new link now/);
+  assert.match(g.describe({...down,auto_renew:{active:true,state:'busy'}},'es').detail,/publicación en curso/);
+  assert.match(g.describe({...down,auto_renew:{active:true,state:'retry',error:'offline'}},'en').detail,/\(offline\)\. PostForge keeps trying/);
+  const stopped=g.describe({...down,auto_renew:{active:false,state:'renewing'}},'en');
+  assert.equal(stopped.kind,'unavailable');
+  const detected=g.describe({...down,needs_sync:true,discovered_url:'https://new.example.org',auto_renew:{active:true}},'en');
+  assert.equal(detected.kind,'changed');assert.equal(detected.sync,true);assert.match(detected.detail,/switches to it by itself/);
+  assert.equal(g.describe({url:'https://old.example.org',reachable:true,needs_sync:false,auto_renew:{active:true}},'en').kind,'ready');
+});

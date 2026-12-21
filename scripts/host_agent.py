@@ -107,8 +107,11 @@ def run():
                     telegram_worker.STATE = FOLDER / "telegram.json"
                     telegram_worker.run()
                 else:
+                    import link_watch
                     while not STOP.exists():
-                        whatsapp_pending.process(pmlib.load_env())
+                        env = pmlib.load_env()
+                        whatsapp_pending.process(env)
+                        link_watch.tick(env)
                         for _ in range(15):
                             if STOP.exists():
                                 break

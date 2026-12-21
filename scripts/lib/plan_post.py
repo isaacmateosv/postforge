@@ -486,6 +486,8 @@ def verify_public_media_origin(env):
     import network_settings
     status=network_settings.status(check=True,force=True)
     if status.get('url')!=env.get('FRONTEND_URL') or status.get('needs_sync') or not status.get('reachable'):
+        if (status.get('auto_renew') or {}).get('active'):
+            raise PMError('Public media access is not ready. No posts were created. PostForge is renewing the public link by itself; try again in a few minutes. / El acceso público a los archivos no está listo. No se creó ninguna publicación. PostForge está renovando el enlace público por sí solo; vuelve a intentarlo en unos minutos.')
         raise PMError('Public media access is not ready. No posts were created. Open Postiz link & access, check again and use the detected link instead of requesting another one. / El acceso público a los archivos no está listo. No se creó ninguna publicación. Abre Enlace y acceso a Postiz, comprueba otra vez y usa el enlace detectado en lugar de pedir otro.')
 
 

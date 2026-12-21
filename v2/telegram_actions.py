@@ -21,6 +21,7 @@ MAX_FILE = 20_000_000
 class Actions:
     def __init__(self, env, call, token, status):
         self.env, self.call, self.token, self.status = env, call, token, status
+        self.notify = None  # set by the worker: sends a plain message to the owner
 
     def current_env(self):
         # Live caption defaults do not change bot ownership or session identity.
@@ -59,6 +60,8 @@ class Actions:
 
     def tick(self):
         whatsapp_pending.process(self.env)
+        import link_watch
+        link_watch.tick(self.env, notify=self.notify)
 
     def time_value(self, value):
         zone = composer.plan_post.ZoneInfo(self.env.get("PM_TIMEZONE", "America/Guayaquil"))

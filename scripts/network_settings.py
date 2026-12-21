@@ -14,6 +14,7 @@ import file_lock
 import operation_guard
 from telegram_settings import atomic_write
 import tunnel_url as tunnel
+from operation_guard import Busy
 ROOT=Path(__file__).resolve().parent.parent
 CLOUDFLARED='cloudflare/cloudflared@sha256:4955524aeaa379e154023d5a027c250f7b35041a2e7e950cf13f144bc9b9c5ba'
 NGROK='ngrok/ngrok@sha256:ff3b5c3674432d14a786349908b7bdf28ee56c25662637afcbe7180d471993ef'
@@ -110,20 +111,30 @@ def status(check=False,force=False):
         result['needs_sync']=bool(result['discovered_url'] and result['discovered_url']!=result['url'])
         result['checked_at']=started
         atomic_write(cache,json.dumps(result))
+    if result['temporary']:
+        import link_watch
+        result['auto_renew']=link_watch.summary(ROOT)
     return result
+
+
+# Scheduled posts can stay scheduled through a switch: Postiz reads each post, media links included,
+# when it publishes, and rebase_media moves those links to the new address. Only a post that may be
+# publishing right now blocks it (stopping Postiz mid-publish could make a network accept it twice),
+# and so does one due within the next minutes, which would otherwise publish while the switch runs.
+PUBLISHING_NOW="\"publishDate\" BETWEEN (now() AT TIME ZONE 'UTC') - interval '30 minutes' AND (now() AT TIME ZONE 'UTC') + interval '5 minutes'"
 
 
 def guard_idle(env):
     operation_guard.assert_idle(ROOT)
     client=pmlib.Postiz(env)
-    rows=pmlib.psql('SELECT count(*) FROM "Post" WHERE "organizationId"='+literal(client.org_id)+" AND state='QUEUE' AND \"deletedAt\" IS NULL",env)
-    if int(rows[0][0]):raise ValueError('Cancel or finish scheduled posts before switching the public URL. / Cancela o completa las publicaciones programadas antes de cambiar la URL pública.')
+    rows=pmlib.psql('SELECT count(*) FROM "Post" WHERE "organizationId"='+literal(client.org_id)+" AND state='QUEUE' AND \"deletedAt\" IS NULL AND "+PUBLISHING_NOW,env)
+    if int(rows[0][0]):raise Busy('A scheduled post is publishing or about to publish. Change the public URL after it finishes. / Una publicación programada se está publicando o está por publicarse. Cambia la URL pública cuando termine.')
     jobs=Path(pmlib.JOBS_DIR)
-    if jobs.exists() and any(jobs.glob('*.json')):raise ValueError('Wait for active PostForge tasks before changing the public URL. / Espera a que terminen las tareas activas antes de cambiar la URL pública.')
+    if jobs.exists() and any(jobs.glob('*.json')):raise Busy('Wait for active PostForge tasks before changing the public URL. / Espera a que terminen las tareas activas antes de cambiar la URL pública.')
     import whatsapp_pending
     with whatsapp_pending._queue_lock():
         if any(item.get("status")=="sending" for item in whatsapp_pending._read()):
-            raise ValueError("Wait for the active WhatsApp Status delivery before changing networks. / Espera a que termine el envío activo de WhatsApp antes de cambiar la red.")
+            raise Busy("Wait for the active WhatsApp Status delivery before changing networks. / Espera a que termine el envío activo de WhatsApp antes de cambiar la red.")
     return client.org_id
 
 
@@ -150,7 +161,7 @@ def reload_agent():
 
 
 def apply(payload):
-    provider=payload.get('provider')
+    provider=payload.get('provider');auto=payload.get('auto') is True
     if provider not in PROVIDERS:raise ValueError('Choose a supported provider.')
     if payload.get('confirm') is not True:raise ValueError('Review and confirm the public URL change.')
     path=ROOT/'.env';work=ROOT/'run';work.mkdir(mode=0o700,exist_ok=True)
@@ -203,9 +214,9 @@ def apply(payload):
             rebase_media(env,org,config['FRONTEND_URL'],target);rebased=True
             # Keep one recent private recovery set; no provider secrets enter responses.
             prune_recovery(work,keep=recovery)
-            atomic_write(work/'network-last-change.json',json.dumps({'old_url':config['FRONTEND_URL'],'url':target,'at':time.time(),'provider':provider}))
+            atomic_write(work/'network-last-change.json',json.dumps({'old_url':config['FRONTEND_URL'],'url':target,'at':time.time(),'provider':provider,'auto':auto}))
             warning=None
-            try:agent_reloaded=reload_agent()
+            try:agent_reloaded=False if auto else reload_agent()
             except Exception:
                 agent_reloaded=False;warning='Public access is ready; restart the local agent to refresh bot links. / El acceso público está listo; reinicia el agente local para actualizar los enlaces de los bots.'
             return dict(status(),changed=True,callbacks=callbacks(target),previous_url=config['FRONTEND_URL'],agent_reloaded=agent_reloaded,warning=warning)
@@ -222,12 +233,26 @@ def apply(payload):
             raise pmlib.PMError('Network switch failed; the previous configuration was restored. '+str(failure).split(' / ')[0][:250]+' / El cambio de red falló; se restauraron los ajustes anteriores. Comprueba el acceso público y aplica la URL de nuevo si cambió.') from None
 
 
+def auto_apply(rotate):
+    """Renew or synchronize a temporary link for the host agent; never raises."""
+    try:
+        result=apply({'provider':'trycloudflare','rotate':rotate,'confirm':True,'auto':True})
+        return {'ok':True,'url':result['url'],'previous_url':result.get('previous_url')}
+    except (Busy,BlockingIOError) as error:
+        return {'ok':False,'busy':True,'error':str(error).split(' / ')[0][:300] or 'Another link change is running.'}
+    except Exception as error:
+        return {'ok':False,'busy':False,'error':str(error).split(' / ')[0][:300] or type(error).__name__}
+
+
 def callbacks(url):
     return [{'network':name,'url':url+'/integrations/social/'+name} for name in ('youtube','facebook','instagram','instagram-standalone','threads','tiktok')]
 
 if __name__=='__main__':
     import argparse
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('provider',choices=PROVIDERS,nargs='?');parser.add_argument('--rotate',action='store_true');parser.add_argument('--prepare',action='store_true');args=parser.parse_args()
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('provider',choices=PROVIDERS,nargs='?');parser.add_argument('--rotate',action='store_true');parser.add_argument('--prepare',action='store_true');parser.add_argument('--auto',action='store_true',help='Automatic renewal by the host agent: TryCloudflare only, JSON result.');args=parser.parse_args()
+    if args.auto:
+        if args.provider!='trycloudflare':parser.error('--auto renews TryCloudflare links only')
+        outcome=auto_apply(args.rotate);print(json.dumps(outcome));sys.exit(0 if outcome['ok'] else 1)
     if args.prepare:
         restore_provider(ROOT/'.env');print('Tunnel provider configuration prepared.')
     elif args.provider:print(json.dumps(apply({'provider':args.provider,'rotate':args.rotate,'confirm':True}),indent=2))

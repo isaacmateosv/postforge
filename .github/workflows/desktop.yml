@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main, "codex/v2-*"]
-    paths: ["desktop/**", "scripts/lib/**", "scripts/desktop_bridge.py", "scripts/evolution_engine.py", "scripts/test_evolution_engine.py", "scripts/credentials.py", "scripts/backup_assistant.py", "scripts/prepare_services.py", "scripts/requirements_check.py", "scripts/test_backup_portability.py", "scripts/test_prepare_services.py", "scripts/test_broadcast_story.py", "scripts/test_service_refresh.py", "scripts/refresh-services.sh", "publish-machine.sh", "patches/evolution/**", "v2/**", ".github/workflows/desktop.yml"]
+    paths: ["desktop/**", "scripts/lib/**", "scripts/desktop_bridge.py", "scripts/evolution_engine.py", "scripts/test_evolution_engine.py", "scripts/credentials.py", "scripts/backup_assistant.py", "scripts/prepare_services.py", "scripts/requirements_check.py", "scripts/test_backup_portability.py", "scripts/test_prepare_services.py", "scripts/test_broadcast_story.py", "scripts/test_service_refresh.py", "scripts/network_settings.py", "scripts/test_network_settings.py", "scripts/host_agent.py", "scripts/test_link_watch.py", "scripts/refresh-services.sh", "publish-machine.sh", "patches/evolution/**", "v2/**", ".github/workflows/desktop.yml"]
   pull_request:
-    paths: ["desktop/**", "scripts/lib/**", "scripts/desktop_bridge.py", "scripts/evolution_engine.py", "scripts/test_evolution_engine.py", "scripts/credentials.py", "scripts/backup_assistant.py", "scripts/prepare_services.py", "scripts/requirements_check.py", "scripts/test_backup_portability.py", "scripts/test_prepare_services.py", "scripts/test_broadcast_story.py", "scripts/test_service_refresh.py", "scripts/refresh-services.sh", "publish-machine.sh", "patches/evolution/**", "v2/**", ".github/workflows/desktop.yml"]
+    paths: ["desktop/**", "scripts/lib/**", "scripts/desktop_bridge.py", "scripts/evolution_engine.py", "scripts/test_evolution_engine.py", "scripts/credentials.py", "scripts/backup_assistant.py", "scripts/prepare_services.py", "scripts/requirements_check.py", "scripts/test_backup_portability.py", "scripts/test_prepare_services.py", "scripts/test_broadcast_story.py", "scripts/test_service_refresh.py", "scripts/network_settings.py", "scripts/test_network_settings.py", "scripts/host_agent.py", "scripts/test_link_watch.py", "scripts/refresh-services.sh", "publish-machine.sh", "patches/evolution/**", "v2/**", ".github/workflows/desktop.yml"]
 permissions:
   contents: read
 env:
@@ -45,7 +45,7 @@ jobs:
       - name: Dashboard, pairing and YouTube variant tests
         run: python -m unittest discover -s scripts -p test_desktop_status.py
       - name: Tunnel provider and rollback tests
-        run: python -m unittest discover -s scripts -p test_network_settings.py
+        run: python -m unittest discover -s scripts -p test_network_settings.py && python -m unittest discover -s scripts -p test_link_watch.py
       - name: Audience and stopped-post repair regression tests
         run: python -m unittest discover -s scripts -p test_whatsapp_audience.py && python -m unittest discover -s scripts -p test_repair_media_links.py
       - name: WhatsApp interactive action safety

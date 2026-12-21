@@ -254,6 +254,7 @@ header,footer,main,nav,#baking-visual { max-width:1280px; }
 #network-dialog { max-width:720px; }
 #network-result { margin:20px 0 10px; font-weight:600; }
 #network-result[data-state=ready],#connection-summary[data-state=ready] { background:#253a30; border-color:#527d65; color:#b6e5c7; }
+#network-result[data-state=renewing] { background:#23303f; border-color:#526d8f; color:#c7daf3; }
 #network-next { line-height:1.65; font-size:var(--fs-body); margin-bottom:22px; }
 #network-detected { overflow-wrap:anywhere; }
 #network-repair-actions { margin:4px 0 22px; }
