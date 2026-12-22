@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.3.0]
+
 - Pick a post's location by name. **Location** is now on the Delivery step, with your saved places and **No location**, and says which networks will show it. **Places…** adds your own Facebook Pages with one click, including address and position, and any other place by its Facebook Page ID. The default for new posts is chosen the same way under **Settings → Edit preferences**. Backups carry the places
 - **Which one am I near?** (macOS) sorts your places by distance from this computer. It never picks one for you, and the position stays on the computer
 - Telegram plans show the location and can change it, and follow a new default without restarting the agent
