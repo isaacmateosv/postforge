@@ -500,6 +500,50 @@ class Operations(unittest.TestCase):
             postiz.create_draft.assert_not_called()
             postiz.upload.assert_not_called()
 
+    def test_location_reaches_only_posts_whose_api_accepts_it(self):
+        now = datetime(2026, 11, 5, 8, tzinfo=timezone.utc)
+        env = {"POST_LOCATION_ID": "111111", "THREADS_LOCATION_ID": "222222", "PM_THREADS_LOCATION": "true"}
+        channels = [{"id": n, "name": n, "identifier": n} for n in ("facebook", "instagram", "threads", "youtube")]
+
+        def settings(kind, chosen=None, env=env):
+            p = plan_post.plan(env, 'Post everywhere tomorrow at 9am; text: "A demo"', ["file"], None, now)
+            if chosen is not None:
+                p["locations"] = chosen
+            with patch.object(pmlib, "Postiz") as mock_postiz, \
+                 patch.object(pmlib, "normalize_media", return_value=(kind, "clip.mp4" if kind == "video" else "a.jpg")), \
+                 patch.object(pmlib, "is_short", return_value=False), \
+                 patch.object(pmlib, "ffprobe", return_value=(30, None, None, 1920, 1080)), \
+                 patch.object(plan_post.whatsapp_pending, "enqueue", return_value="1"), \
+                 patch.object(pmlib, "append_log"):
+                postiz = mock_postiz.return_value
+                postiz.integrations.return_value = channels
+                postiz.upload.return_value = {"id": "m", "path": "https://example.test/m"}
+                postiz.create_draft.return_value = [{"postId": "draft"}]
+                result = plan_post.run(env, p, False)
+                sent = {(c.args[0]["id"], c.kwargs["settings"].get("post_type", "feed")): c.kwargs["settings"].get("location_id")
+                        for c in postiz.create_draft.call_args_list}
+            return result, {key: value for key, value in sent.items() if value}
+
+        result, sent = settings("image")
+        self.assertEqual(sent, {("facebook", "feed"): "111111", ("instagram", "feed"): "111111", ("threads", "feed"): "222222"})
+        self.assertIn("Location tag: Facebook, Instagram, Threads.", result["notes"])
+        result, sent = settings("video")
+        self.assertEqual(sent, {("instagram", "feed"): "111111", ("threads", "feed"): "222222"})
+        self.assertTrue(any("not be added on: Facebook" in warning for warning in result["warnings"]))
+        self.assertEqual(settings("image", {"instagram": "", "facebook": "333333", "threads": ""})[1], {("facebook", "feed"): "333333"})
+        self.assertNotIn(("threads", "feed"), settings("image", env=dict(env, PM_THREADS_LOCATION="false"))[1])
+
+    def test_a_location_never_reaches_a_story_and_an_empty_choice_clears_the_default(self):
+        client = object.__new__(pmlib.Postiz)
+        client.env = {"POST_LOCATION_ID": "111111"}
+        for given, expected in ((None, "111111"), ({"location_id": ""}, None), ({"location_id": "222222"}, "222222"),
+                                ({"post_type": "story"}, None)):
+            with patch.object(pmlib.Postiz, "_call", return_value=[]) as call:
+                client.create_draft({"id": "1", "identifier": "instagram"}, "Text", settings=given)
+            self.assertEqual(call.call_args.args[2]["posts"][0]["settings"].get("location_id"), expected)
+        with self.assertRaises(pmlib.PMError):
+            pmlib.location_id("1&place=2")
+
     def test_cover_timestamp_only_reaches_supported_video_drafts(self):
         now = datetime(2026, 11, 5, 8, tzinfo=timezone.utc)
         env = {"TIKTOK_POSTING_METHOD": "DIRECT_POST"}

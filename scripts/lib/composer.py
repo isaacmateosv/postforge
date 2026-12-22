@@ -21,7 +21,8 @@ TICKET_AGE = 24 * 3600
 PIPELINE_REVISION = 3
 ID = re.compile(r"[a-f0-9]{32}")
 FIELDS = ("body", "mode", "networks", "post_at", "media", "placement", "cover_image",
-          "cover_second", "final_tag", "language", "text_confirmed", "whatsapp_background", "youtube_mode")
+          "cover_second", "final_tag", "language", "text_confirmed", "whatsapp_background", "youtube_mode",
+          "location_id", "threads_location_id")
 VIDEO_EXT = pmlib.VIDEO_EXT
 
 
@@ -83,6 +84,9 @@ def fields(value):
         raise pmlib.PMError("Choose a YouTube format.")
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", data.get("whatsapp_background", "#128C7E")):
         raise pmlib.PMError("Choose a valid WhatsApp background color.")
+    for key in ("location_id", "threads_location_id"):
+        if key in data:
+            data[key] = pmlib.location_id(data[key])
     data["body"] = body.strip()
     data["networks"] = list(dict.fromkeys(networks))
     data["media"] = [str(Path(item).resolve()) for item in media]
@@ -126,6 +130,9 @@ def build_plan(env, data):
     p["exact"] = data["body"] if data["mode"] == "exact" else None
     p["idea"] = data["body"] if data["mode"] == "idea" else None
     p["final_tag"] = data.get("final_tag", env.get("CAPTION_FINAL_TAG", ""))
+    p["locations"] = {network: data[key] for network, key in
+                      (("instagram", "location_id"), ("facebook", "location_id"), ("threads", "threads_location_id"))
+                      if key in data}
     p["youtube_mode"] = data.get("youtube_mode", "auto")
     p["youtube_trim"] = p["youtube_mode"] in ("auto", "shorts")
     p["whatsapp_background"] = data.get("whatsapp_background", "#128C7E")
@@ -227,6 +234,8 @@ def submit(env, identifier, mode):
             if ticket["plan"].get(source):
                 p[target] = ticket["plan"][source]
         p["final_tag"] = ticket["plan"].get("final_tag", "")
+        # As reviewed, even if the saved default changed since; a review from before locations has none.
+        p["locations"] = ticket["plan"].get("locations", dict.fromkeys(pmlib.LOCATION_SETTINGS, ""))
         targets = [target for target in ticket["plan"]["targets"] if target["network"] != "whatsapp"]
         if any(not target.get("integration_id") for target in targets):
             raise pmlib.PMError("Prepare a fresh preview to confirm the connected accounts.")
@@ -258,4 +267,7 @@ def options(env):
                              "accounts": [c.get("name", network) for c in matches],
                              "text": network in ("facebook", "threads", "whatsapp")})
     return {"networks": networks, "timezone": env.get("PM_TIMEZONE", "America/Guayaquil"),
-            "final_tag": pmlib.final_tag(env.get("CAPTION_FINAL_TAG", ""))}
+            "final_tag": pmlib.final_tag(env.get("CAPTION_FINAL_TAG", "")),
+            "location_id": pmlib.default_location("facebook", env),
+            "threads_location_id": pmlib.default_location("threads", env),
+            "threads_location_enabled": pmlib.threads_location_enabled(env)}

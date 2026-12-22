@@ -37,6 +37,8 @@ Expand **Caption and cover options** to choose an image or a video timestamp. Th
 
 The optional business hashtag starts empty on fresh installations. It follows the generated topical hashtags. Set a reusable default in **Settings → Edit preferences**, or override it for this plan.
 
+**Location** tags a place on Instagram posts and reels, and on Facebook photo and text posts. Enter the numeric ID of a Facebook Page that shows an address, save a default in **Settings → Edit preferences**, or leave it blank. Stories, Facebook videos, YouTube, TikTok and WhatsApp Status do not accept one.
+
 For YouTube, Automatic uses portrait/square media for Shorts and landscape media for a regular video. A long Short gets a separate **2:59** copy; other destinations keep their own media. A short vertical video remains a Short even if you call it a regular video. Supply the appropriate aspect ratio; PostForge does not crop a landscape video automatically.
 
 Choose **Bake and review**. On Mac, ⌘Enter advances from Compose to Delivery and bakes from Delivery; Windows/Linux use Ctrl+Enter. Standard text undo remains available.

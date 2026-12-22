@@ -37,6 +37,8 @@ Abre **Opciones de texto y portada** para elegir una imagen o un segundo del vid
 
 El hashtag opcional del negocio empieza vacío en una instalación nueva. Se coloca después de las etiquetas temáticas generadas. Guarda uno predeterminado en **Ajustes → Editar preferencias** o cámbialo solo para este plan.
 
+**Ubicación** etiqueta un lugar en publicaciones y reels de Instagram, y en publicaciones de Facebook con fotos o texto. Ingresa el ID numérico de una página de Facebook que muestre una dirección, guarda uno predeterminado en **Ajustes → Editar preferencias** o déjalo vacío. Las historias, los videos de Facebook, YouTube, TikTok y los Estados de WhatsApp no la admiten.
+
 En YouTube, Automático usa videos verticales o cuadrados para Shorts y horizontales para videos normales. Un Short largo recibe una copia independiente de **2:59**; los otros destinos mantienen su propio archivo. Un video vertical corto sigue siendo Short aunque lo llames video normal. Usa la proporción adecuada; PostForge no recorta automáticamente un video horizontal.
 
 Pulsa **Hornea y revisa**. En Mac, ⌘Enter pasa de Redacta a Destinos y hornea desde Destinos; en Windows/Linux se usa Ctrl+Enter. Puedes deshacer los cambios de texto con el atajo habitual.

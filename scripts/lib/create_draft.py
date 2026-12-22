@@ -301,8 +301,14 @@ def main():
     parser.add_argument("--no-ai", action="store_true", help="skip Ollama; stage the topic text verbatim")
     parser.add_argument("--settings", type=json.loads, default=None,
                         help='provider settings JSON merged over the defaults, e.g. \'{"post_type": "story"}\'')
+    parser.add_argument("--location", help="location ID to tag, or none (default: the saved one; Instagram, "
+                                           "Facebook and Threads posts)")
     parser.add_argument("--dry-run", action="store_true", help="generate the caption but stage nothing")
     args = parser.parse_args()
+
+    if args.location is not None:
+        chosen = "" if args.location.strip().lower() == "none" else pmlib.location_id(args.location)
+        args.settings = dict(args.settings or {}, location_id=chosen)
 
     env = pmlib.load_env()
     lang = args.lang or env.get("CAPTION_LANGUAGE", "English")

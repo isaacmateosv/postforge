@@ -380,8 +380,34 @@ def youtube_description(caption, tag=""):
     return apply_final_tag(body,tag or "#shorts")
 
 
+# Networks whose publishing API takes a location tag -> the .env default for it. The Postiz side is
+# patches/postiz/post-location.js; docs/reconnect/location.md lists what each network allows.
+LOCATION_SETTINGS = {"instagram": "POST_LOCATION_ID", "facebook": "POST_LOCATION_ID", "threads": "THREADS_LOCATION_ID"}
+
+
+def location_id(value):
+    """A numeric location ID, or '' for no location."""
+    value = str(value or "").strip()
+    if value and not re.fullmatch(r"[0-9]{5,25}", value):
+        raise PMError("A location ID contains only numbers (5-25 digits). / El ID de ubicación contiene solo números (5 a 25 dígitos).")
+    return value
+
+
+def threads_location_enabled(env):
+    return (env.get("PM_THREADS_LOCATION") or "").strip().lower() == "true"
+
+
+def default_location(identifier, env):
+    """The saved location for this provider. Threads needs its own permission, so it stays off until enabled."""
+    if identifier not in LOCATION_SETTINGS or (identifier == "threads" and not threads_location_enabled(env)):
+        return ""
+    return location_id(env.get(LOCATION_SETTINGS[identifier]))
+
+
 def draft_settings(identifier, content, env=None, short=False):
     settings = dict(PROVIDER_DEFAULTS.get(identifier, {}))
+    if env and default_location(identifier, env):
+        settings["location_id"] = default_location(identifier, env)
     if identifier == "tiktok" and env:
         # Once TikTok has audited the app: TIKTOK_POSTING_METHOD=DIRECT_POST and
         # TIKTOK_PRIVACY_LEVEL=PUBLIC_TO_EVERYONE publish directly instead of via the inbox.
@@ -454,6 +480,8 @@ class Postiz:
         Settings override the provider defaults. Returns the created post list."""
         merged = draft_settings(integration.get("identifier") or "", content, self.env, short)
         merged.update(settings or {})
+        if not merged.get("location_id") or merged.get("post_type") == "story":  # stories can't carry one
+            merged.pop("location_id", None)
         if when is None:
             when = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(hours=1)
         body = {

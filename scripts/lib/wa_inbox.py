@@ -677,6 +677,8 @@ def act(env, ident, row, instruction, media_rows, folder, state, dry_run, heard=
             saved_result = confirmation.get("result") or {}
             if "final_tag" in saved_result:
                 p["final_tag"] = saved_result["final_tag"]
+            if "locations" in saved_result:
+                p["locations"] = saved_result["locations"]
             if override:  # edited in the PostForge app's WhatsApp window: use it as the exact caption
                 p["exact"] = override
             elif saved_result.get("caption"):

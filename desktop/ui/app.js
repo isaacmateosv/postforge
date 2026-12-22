@@ -344,11 +344,18 @@ function form() {
     cover_image: state.cover,
     cover_second: $("cover-second").value || null,
     final_tag: $("final-tag").value,
+    location_id: $("location-id").value.trim(),
+    threads_location_id: $("threads-location-id").value.trim(),
     language: state.language,
     youtube_mode: $("youtube-mode").value,
     whatsapp_background: $("wa-background").value,
     text_confirmed: state.media.length === 0
   };
+}
+
+function fillLocations() {
+  $("location-id").value = state.options.location_id || "";
+  $("threads-location-id").value = state.options.threads_location_id || "";
 }
 
 function current() { return state.history[state.selected]; }
@@ -589,7 +596,7 @@ async function reset(force=false) {
   state.cover = null;
   $("cover-second").value = "";
   $("caption-editor").hidden=true;$("copy").hidden=false;
-  if(state.options)$("final-tag").value=state.options.final_tag || "";
+  if(state.options){$("final-tag").value=state.options.final_tag || "";fillLocations();}
   $("body").style.height="";
   soon();
   renderMedia();
@@ -945,7 +952,8 @@ async function loadOptions() {
     state.options = await engine("options");
     $("storage-location").textContent = state.options.workspace;
     $("zone").textContent = state.options.timezone;
-    if(!state.defaultsLoaded && !$("body").value)$("final-tag").value = state.options.final_tag;
+    $("threads-location-row").hidden = !state.options.threads_location_enabled;
+    if(!state.defaultsLoaded && !$("body").value){$("final-tag").value = state.options.final_tag;fillLocations();}
     const tomorrow = new Date(Date.now() + 86400000);
     const pieces = new Intl.DateTimeFormat("sv-SE", {
       timeZone: state.options.timezone, year: "numeric", month: "2-digit", day: "2-digit"
@@ -981,7 +989,7 @@ $("body").oninput = () => {
   $("body").style.height = Math.min(300, $("body").scrollHeight) + "px";
 };
 document.querySelectorAll('input[name="mode"]').forEach(input => input.onchange = () => { invalidate(); updateModeHint(); });
-for (const id of ["post-at", "placement", "final-tag", "cover-second", "youtube-mode", "wa-background"]) {
+for (const id of ["post-at", "placement", "final-tag", "location-id", "threads-location-id", "cover-second", "youtube-mode", "wa-background"]) {
   $(id).onchange = () => { if (id === "cover-second") { state.cover = null; renderMedia(); } invalidate(); if(id==="youtube-mode")renderYouTubeRoute(); };
 }
 bind("add-media", addMedia);
@@ -1694,6 +1702,7 @@ async function preferencesOpen(){
   try{
     const result=await engine("preferences");if(request!==state.preferencesRequest || !$("preferences-dialog").open)return;state.preferences=result;
     $("preference-days").value=result.retention_days;$("preference-tag").value=result.final_tag;$("preference-model").value=result.model;
+    $("preference-location").value=result.location_id || "";$("preference-threads-location").value=result.threads_location_id || "";$("preference-threads-row").hidden=!result.threads_location_enabled;
     $("preference-models").replaceChildren();for(const name of result.models || []){const option=document.createElement("option");option.value=name;$("preference-models").append(option);}
     $("preference-model-state").textContent=result.model_ready===true?text("✓ Installed model found","✓ Se encontró el modelo instalado"):result.model_ready===false?text("This model was not found in Ollama. Exact words still work; install or choose a model before generating captions.","No se encontró este modelo en Ollama. Puedes conservar tus palabras; instala o elige un modelo antes de generar textos."):text("Ollama could not be checked. Exact words still work.","No se pudo comprobar Ollama. Puedes seguir conservando tus palabras.");
     $("preferences-feedback").textContent=result.configured?"":text("Configure or restore this installation before saving defaults.","Configura o restaura esta instalación antes de guardar los valores predeterminados.");$("preferences-save").disabled=!result.configured;
@@ -1704,8 +1713,8 @@ bind("preferences-save",async()=>{
   state.preferencesRequest=(state.preferencesRequest||0)+1;
   $("preferences-save").disabled=true;
   try{
-    const saved=await engine("preferences_save",{retention_days:Number($("preference-days").value),final_tag:$("preference-tag").value,model:$("preference-model").value.trim()});state.preferences=saved;
-    if(state.options)state.options.final_tag=saved.final_tag;
+    const saved=await engine("preferences_save",{retention_days:Number($("preference-days").value),final_tag:$("preference-tag").value,model:$("preference-model").value.trim(),location_id:$("preference-location").value.trim(),threads_location_id:$("preference-threads-location").value.trim()});state.preferences=saved;
+    if(state.options)Object.assign(state.options,{final_tag:saved.final_tag,location_id:saved.location_id,threads_location_id:saved.threads_location_enabled?saved.threads_location_id:""});
     $("preferences-feedback").textContent=text("✓ Defaults saved for new plans. Existing reviews are unchanged. No files were deleted.","✓ Se guardaron los valores para planes nuevos. Las revisiones existentes no cambiaron. No se eliminó ningún archivo.");
   }catch(error){$("preferences-feedback").textContent=friendlyError(error);}
   finally{$("preferences-save").disabled=false;}

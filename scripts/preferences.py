@@ -24,7 +24,7 @@ def status():
             models=[item.get('name') for item in response.get('models',[]) if isinstance(item,dict) and isinstance(item.get('name'),str) and MODEL.fullmatch(item['name'])]
             ready=model in models or model+':latest' in models
     except (pmlib.PMError,OSError):pass
-    return {'configured':(ROOT/'.env').is_file(),'retention_days':days if days>=1 else 30,'final_tag':env.get('CAPTION_FINAL_TAG',''),'model':model,'models':models,'model_ready':ready}
+    return {'configured':(ROOT/'.env').is_file(),'retention_days':days if days>=1 else 30,'final_tag':env.get('CAPTION_FINAL_TAG',''),'location_id':env.get('POST_LOCATION_ID',''),'threads_location_id':env.get('THREADS_LOCATION_ID',''),'threads_location_enabled':pmlib.threads_location_enabled(env),'model':model,'models':models,'model_ready':ready}
 
 
 def save(payload):
@@ -35,11 +35,15 @@ def save(payload):
         raise ValueError('Enter an installed Ollama model name. / Ingresa el nombre de un modelo instalado en Ollama.')
     if not isinstance(tag,str):raise ValueError('Enter one optional business hashtag. / Ingresa un hashtag opcional del negocio.')
     tag=pmlib.final_tag(tag)
+    values={'PM_RETENTION_DAYS':days,'CAPTION_FINAL_TAG':tag,'LOCAL_LLM_MODEL':model}
+    # Absent when an older window saves: leave the stored location alone.
+    for field,key in (('location_id','POST_LOCATION_ID'),('threads_location_id','THREADS_LOCATION_ID')):
+        if field in payload:values[key]=pmlib.location_id(payload[field])
     path=ROOT/'.env'
     with operation_guard.maintenance(ROOT):
         if not path.is_file() or path.is_symlink():raise ValueError('Configure or restore this installation first. / Primero configura o restaura esta instalación.')
         content=path.read_text()
-        for key,value in {'PM_RETENTION_DAYS':days,'CAPTION_FINAL_TAG':tag,'LOCAL_LLM_MODEL':model}.items():
+        for key,value in values.items():
             content=re.sub(r'(?m)^\s*'+key+r'\s*=.*\n?','',content)
             content=content.rstrip()+'\n'+key+'='+str(value)+'\n'
         atomic_write(path,content)

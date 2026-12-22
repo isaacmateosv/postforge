@@ -34,6 +34,17 @@ class ComposerTests(unittest.TestCase):
                      "targets": [{"network": "facebook", "placement": "feed", "channel": "Synthetic", "integration_id": "synthetic-channel"}],
                      "warnings": ["original warning"], "notes": []}
 
+    def test_a_send_uses_the_reviewed_location_even_if_the_default_changed(self):
+        self.fields["location_id"] = "111111"
+        self.plan["locations"] = {"instagram": "111111", "facebook": "111111", "threads": ""}
+        review = self.preview()
+        self.env["POST_LOCATION_ID"] = "999999"
+        with patch.object(composer.plan_post, "run", return_value=self.plan) as run:
+            composer.submit(self.env, review["review_id"], "draft")
+        self.assertEqual(run.call_args.args[1]["locations"], self.plan["locations"])
+        with self.assertRaises(pmlib.PMError):
+            composer.fields(dict(self.fields, location_id="our shop"))
+
     def preview(self):
         with patch.object(composer.plan_post, "run", return_value=self.plan):
             return composer.preview(self.env, self.fields)

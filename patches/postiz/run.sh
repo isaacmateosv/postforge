@@ -101,6 +101,9 @@ fi
 
 node /pm-patches/preserve-media.js || exit 1
 
+# Location tags for Instagram, Facebook and Threads posts; a post without one is sent as before.
+node /pm-patches/post-location.js
+
 nginx || exit 1
 
 # Same schema sync as the stock boot (`pnpm dlx prisma@6.5.0 db push`), without pnpm.

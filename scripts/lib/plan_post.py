@@ -294,6 +294,22 @@ def draft_placements(network, requested, has_media):
     return ("feed",) if requested != "story" else ()
 
 
+def chosen_locations(env, p):
+    """Location IDs for this plan: the reviewed or typed ones, else the saved defaults ('' = no tag)."""
+    chosen = p.get("locations") or {}
+    return {network: pmlib.location_id(chosen[network]) if network in chosen else pmlib.default_location(network, env)
+            for network in pmlib.LOCATION_SETTINGS}
+
+
+def location_for(locations, network, channel, place, kinds):
+    """The ID a target will really carry. Meta documents no location for stories, for Facebook's
+    /videos endpoint (the one Postiz uses) or for Instagram connected without Facebook."""
+    if place != "feed" or (network == "facebook" and "video" in kinds) or \
+            (channel or {}).get("identifier") == "instagram-standalone":
+        return ""
+    return locations.get(network, "")
+
+
 def cover_mode(env, network, place, image, second, short):
     if place != "feed":
         return None
@@ -725,10 +741,22 @@ def _run(env, p, dry_run, schedule=False, progress=None):
                 raise PMError("YouTube titles must contain 1–100 characters.")
             youtube_title = (tagged_youtube_title(selected_title.strip(), tag, strict=True) if selected_title else
                              reviewed_youtube_title(env, caption, p["idea"], p["lang"], short, tag=tag))
+        locations = chosen_locations(env, p)
+        tagged = [location_for(locations, n, c, place, kinds) for n, c, place in usable]
+        if any(tagged):
+            names = ", ".join(sorted({NAMES[n] for (n, _, _), tag_id in zip(usable, tagged) if tag_id}))
+            result["notes"].append(f"Etiqueta de ubicación: {names}." if es else f"Location tag: {names}.")
+        untagged = sorted({NAMES[n] for (n, _, place), tag_id in zip(usable, tagged)
+                           if place == "feed" and locations.get(n) and not tag_id})
+        if untagged:
+            names = ", ".join(untagged)
+            result["warnings"].append(
+                f"La ubicación no se añadirá en: {names}. Esa vía de publicación no la admite." if es else
+                f"The location will not be added on: {names}. That publishing route does not support it.")
         cover_available = kinds == ["video"] and any(
             cover_mode(env, network, place, None, 0, short) for network, _, place in usable)
         result.update({"caption": caption, "caption_source": source, "short": short,
-                       "final_tag": tag,
+                       "final_tag": tag, "locations": locations,
                        "can_rewrite": bool(p["idea"] or p["exact"]),
                        "direct_schedule_available": bool(usable) and not media_blocked,
                        "direct_schedule_blocked_by_gateway": has_social_posts and media_blocked,
@@ -807,6 +835,9 @@ def _run(env, p, dry_run, schedule=False, progress=None):
             settings = {"post_type": "story"} if item_placement == "story" else {}
             if network == "youtube":
                 settings["title"] = youtube_title
+            tag_id = location_for(locations, network, channel, item_placement, kinds)
+            if tag_id or pmlib.default_location(channel.get("identifier"), env):
+                settings["location_id"] = tag_id  # '' overrides the saved default
             target_media = youtube_media if network == "youtube" and youtube_media else media
             if mode and network == "youtube":
                 settings["thumbnail"] = {key: cover_upload[key] for key in ("id", "path")}
@@ -878,6 +909,8 @@ def main():
     parser.add_argument("--edited-caption", help=argparse.SUPPRESS)
     parser.add_argument("--reviewed-when", help=argparse.SUPPRESS)
     parser.add_argument("--reviewed-integrations", help=argparse.SUPPRESS)
+    parser.add_argument("--location", help="Facebook Page ID of the place to tag on Instagram and Facebook posts, or none")
+    parser.add_argument("--threads-location", help="Threads location ID to tag, or none")
     parser.add_argument("--schedule", action="store_true", help="schedule reviewed social posts for publication")
     parser.add_argument("--alternate-caption", help=argparse.SUPPRESS)
     parser.add_argument("--final-tag", help=argparse.SUPPRESS)
@@ -914,6 +947,10 @@ def main():
     p = plan(env, args.instruction, args.media, args.lang, now, placement_override=args.placement,
              cover_image=args.cover_image, cover_second=args.cover_second, ui_lang=args.ui_lang,
              text_networks=args.text_networks.split(",") if args.text_networks is not None else None)
+    for value, networks in ((args.location, ("instagram", "facebook")), (args.threads_location, ("threads",))):
+        if value is not None:
+            chosen = "" if value.strip().lower() == "none" else pmlib.location_id(value)
+            p.setdefault("locations", {}).update(dict.fromkeys(networks, chosen))
     if args.final_tag is not None:
         p["final_tag"] = args.final_tag
     if args.dry_run and args.alternate_caption:
