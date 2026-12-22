@@ -132,8 +132,9 @@ def carry():
     for item in _read():
         if item.get("status") not in ("pending", "needs_review"):
             continue
-        media = [os.path.relpath(os.path.realpath(path), root).replace(os.sep, "/") for path in item.get("media") or []]
-        if not any(path.startswith("../") for path in media):
+        paths = [os.path.realpath(path) for path in item.get("media") or []]
+        if all(path.startswith(root + os.sep) for path in paths):  # also false on another Windows drive
+            media = [os.path.relpath(path, root).replace(os.sep, "/") for path in paths]
             result.append(dict({key: item.get(key) for key in CARRIED}, media=media))
     return result
 
