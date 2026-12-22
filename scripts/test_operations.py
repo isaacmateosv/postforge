@@ -776,6 +776,7 @@ class Operations(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, \
              patch.object(whatsapp_pending, "QUEUE_FILE", str(Path(folder) / "queue.json")), \
              patch.object(pmlib,"ROOT",folder), \
+             patch.object(whatsapp_pending, "reachable", return_value=True), \
              patch.object(whatsapp_pending, "_send_item") as send:
             base = {"status":"pending", "when":"2026-01-01T00:00:00Z"}
             whatsapp_pending._write([
@@ -806,6 +807,7 @@ class Operations(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, \
              patch.object(whatsapp_pending, "QUEUE_FILE", str(Path(folder) / "queue.json")), \
              patch.object(pmlib,"ROOT",folder), \
+             patch.object(whatsapp_pending, "reachable", return_value=True), \
              patch.object(whatsapp_pending, "_send_item", side_effect=TimeoutError) as send:
             whatsapp_pending._write([item])
             whatsapp_pending.process({})

@@ -198,6 +198,11 @@ class ConnectionHealthTests(unittest.TestCase):
 
 class HeldStatusTests(unittest.TestCase):
     """A Status held after a failed or interrupted send: its reason, and the person's retry or discard."""
+    def setUp(self):
+        import whatsapp_pending
+        linked = patch.object(whatsapp_pending, "reachable", return_value=True)
+        linked.start(); self.addCleanup(linked.stop)
+
     def queue(self, folder, **item):
         import whatsapp_pending
         base = {"id": "aabbcc112233", "status": "needs_review", "approved": True, "approval_source": "reviewed-direct-schedule",
