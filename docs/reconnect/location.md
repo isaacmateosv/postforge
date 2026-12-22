@@ -18,16 +18,28 @@ Checked against the official documentation on 2026-12-21.
 
 ## Instagram and Facebook
 
-1. Find the numeric ID of the place's **Facebook Page**. Your own business Page works: open it, then
-   **About → Page transparency**. The Page must show an address; Instagram refuses a Page without one
+1. On the **Delivery** step, open **Places…** beside **Location**. Your own Facebook Pages are listed there:
+   press **Add** and PostForge saves the name, address and position Facebook has for it.
+2. For any other place, press **Add another place** and enter a name and the numeric ID of the place's
+   **Facebook Page** (on the Page: **About → Page transparency → Page ID**; the number in its link can be a
+   different one). The Page must show an address: Instagram refuses a Page without one
    (`INSTAGRAM_PLATFORM_API__INVALID_LOCATION_ID`), and that post fails.
-2. In PostForge, open **Settings → Edit preferences → Default location** and save it. It fills new plans.
-   For one post, change or clear it under **Caption and cover options**.
+3. Choose what new posts start with under **Settings → Edit preferences → Default location**. Each post can
+   use another place or **No location**.
 
-The same default is `POST_LOCATION_ID` in `.env`. From the terminal, `create-draft.sh` and `plan-post.sh`
-take `--location ID`, or `--location none` to leave it off.
+There is no search by name because Meta refuses it for this kind of connection, along with reading Pages you
+don't manage. PostForge therefore can't check an ID from someone else's Page.
 
-Try it first on one post: the ID's format is checked here, but only Meta can tell whether it accepts the Page.
+**Which one am I near?** (macOS) sorts your places by distance from this computer. It never picks one, and
+the position stays on the computer. A place needs a saved position: Pages you add from the list bring one,
+and for the rest press **I'm there now** while editing it. macOS asks for permission the first time, and may
+ask again after an update; change it under System Settings → Privacy & Security → Location Services.
+
+In Telegram, **Location…** on the plan offers the same saved places. The default is `POST_LOCATION_ID` in
+`.env` and the saved places are `POST_PLACES`, so backups carry both. From the terminal, `create-draft.sh`
+and `plan-post.sh` take `--location ID`, or `--location none` to leave it off.
+
+Try a new place on one post first: only publishing shows whether Meta accepts it.
 
 ## Threads
 
@@ -38,7 +50,7 @@ Threads has its own location IDs, so a Facebook Page ID does not work.
 2. Set `PM_THREADS_LOCATION=true` in `.env`, run `docker compose up -d postiz`, and reconnect Threads.
 3. Find the ID with Meta's `GET /location_search` endpoint. Until Meta grants the app *advanced* access to
    the permission, that search only returns results for “Menlo Park”.
-4. Save it in **Edit preferences** (the field appears once step 2 is done) or as `THREADS_LOCATION_ID`.
+4. Save it on the place itself: **Places… → Edit** (the field appears once step 2 is done).
 
 ## If tags do not appear
 

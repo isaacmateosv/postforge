@@ -1,5 +1,21 @@
 # Changelog
 
+## [Unreleased]
+
+- Pick a post's location by name. **Location** is now on the Delivery step, with your saved places and **No location**, and says which networks will show it. **Places…** adds your own Facebook Pages with one click, including address and position, and any other place by its Facebook Page ID. The default for new posts is chosen the same way under **Settings → Edit preferences**. Backups carry the places
+- **Which one am I near?** (macOS) sorts your places by distance from this computer. It never picks one for you, and the position stays on the computer
+- Telegram plans show the location and can change it, and follow a new default without restarting the agent
+- A new post suggests 10 minutes from now instead of tomorrow at 09:00, and the suggestion stays current until you pick a time. Telegram offers **In 10 minutes** first
+- Telegram: send the text or files first and PostForge starts the post, keeps an album together and answers once. Write the time your way, like “tomorrow 7:15 pm”. An answer lost to a network failure is sent again without repeating the action, and a local error no longer ends the agent
+- WhatsApp: a plan keeps its number until it is handled, so `approve plan 1` never means a different one. `approve` alone works, and asks which when several wait. An approval runs at most once; a failed request is retried up to three times and then says so instead of holding up later messages
+- Background agents come back by themselves after the computer restarts or if one ends, while the app is open. An explicit stop stays stopped
+- Moving computers: posts whose time passed before the restore become drafts so they can't publish twice, unsent WhatsApp Statuses travel and wait for a new approval, and the result says how many of each. `scripts/rehearse_migration.py` tests the whole move beside the live installation without touching it
+- PostForge tells you when a delivery fails. The background agent checks every minute and writes to you on Telegram, or in your own WhatsApp chat if Telegram is off, about a failed or unconfirmed post, a Status waiting or in doubt, a disconnected phone, Postiz not answering, a login to reconnect (Facebook and Instagram: 7 and 2 days ahead) and low disk space
+- Postiz's recovery job now runs (`RUN_CRON`). It publishes a scheduled post whose own timer was lost, for example after moving computers. Until now such a post never went out and nothing reported it. The Threads login also renews after a move
+- An approved WhatsApp Status waits while the phone is unlinked instead of failing, and restarting the WhatsApp receiver no longer marks a Status being sent as failed, which invited sending it twice
+- Requests made while a Status is on its way to your contacts wait their turn instead of being refused. A plan that was saved only in part can't be approved again, so its posts aren't duplicated
+- A WhatsApp message with an unusual line separator no longer stops the receiver. A newly linked phone never replays commands from its history, and an unreadable Status queue is no longer overwritten
+
 ## [2.2.0]
 
 - Posts can carry a location. Save a default under **Settings → Edit preferences**, or change it for one post under **Caption and cover options**; it tags Instagram posts and reels, and Facebook photo and text posts. Threads works too once its app has Meta's location permission. The review says which posts get the tag. Stories, Facebook videos, YouTube, TikTok and WhatsApp Status don't accept one ([details](docs/reconnect/location.md))

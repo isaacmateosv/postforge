@@ -25,9 +25,19 @@ def _read():
     try:
         with open(QUEUE_FILE, encoding="utf-8") as fh:
             data = json.load(fh)
-        return data if isinstance(data, list) else []
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return []
+    except (OSError, ValueError):
+        data = None
+    if not isinstance(data, list):
+        # Treating it as empty would let the next write erase every waiting Status.
+        raise pmlib.PMError("The WhatsApp Status queue could not be read; nothing was changed. / No se pudo leer la cola de Estados de WhatsApp; no se cambió nada.")
+    return data
+
+
+def snapshot():
+    with _queue_lock():
+        return _read()
 
 
 def _write(items):
@@ -113,6 +123,46 @@ def resolve(item_id, action):
             _write(items)
             return item["id"]
     return None
+
+
+def carry():
+    """Unsent Statuses for a backup. Their media already travels with the uploads folder."""
+    root = os.path.realpath(pmlib.UPLOADS_DIR)
+    result = []
+    for item in _read():
+        if item.get("status") not in ("pending", "needs_review"):
+            continue
+        media = [os.path.relpath(os.path.realpath(path), root).replace(os.sep, "/") for path in item.get("media") or []]
+        if not any(path.startswith("../") for path in media):
+            result.append(dict({key: item.get(key) for key in CARRIED}, media=media))
+    return result
+
+
+CARRIED = ("id", "created_at", "when", "caption", "background", "post_ids", "audience", "recipients")
+
+
+def bring(items):
+    """Statuses from a backup wait here for a new approval: the old computer may have sent them, and
+    this one has no WhatsApp linked yet. Returns how many were added."""
+    added = []
+    root = os.path.realpath(pmlib.UPLOADS_DIR)
+    with _queue_lock():
+        current = _read()
+        known = {item.get("id") for item in current}
+        for item in items if isinstance(items, list) else []:
+            if not isinstance(item, dict) or not isinstance(item.get("id"), str) or item["id"] in known:
+                continue
+            media = item.get("media")
+            if not isinstance(media, list) or not all(isinstance(path, str) for path in media):
+                continue
+            paths = [os.path.realpath(os.path.join(root, path)) for path in media]
+            if not all(path.startswith(root + os.sep) and os.path.isfile(path) for path in paths):
+                continue
+            added.append(dict({key: item.get(key) for key in CARRIED}, media=paths, approved=False,
+                              approval_source=None, status="pending", restored=True))
+        if added:
+            _write(current + added)
+    return len(added)
 
 
 def _due(item):
@@ -229,7 +279,16 @@ def _finish(item_id, **outcome):
 
 
 def recover_interrupted():
-    """Called after acquiring the exclusive WhatsApp worker lock."""
+    """A Status is sent under the maintenance lease, so one still marked as sending while the lease is
+    free lost its sender. Another process's live send holds the lease and is left alone."""
+    try:
+        with operation_guard.maintenance(pmlib.ROOT):
+            return _recover()
+    except operation_guard.Busy:
+        return 0
+
+
+def _recover():
     with _queue_lock():
         items = _read()
         interrupted = [item for item in items if item.get("status") == "sending"]
@@ -240,13 +299,29 @@ def recover_interrupted():
         return len(interrupted)
 
 
+def reachable(env):
+    """False only when WhatsApp surely can't send now: Evolution is off or the phone is not linked."""
+    try:
+        code, body = pmlib.http("GET", "http://localhost:8080/instance/connectionState/" + env.get("WA_INSTANCE", "status-engine"),
+                                {"apikey": env.get("AUTHENTICATION_API_KEY", "")}, timeout=5)
+    except pmlib.PMError:
+        return False
+    state = (body.get("instance") or {}).get("state") if isinstance(body, dict) else None
+    return code < 500 and code != 404 and state not in ("close", "connecting")
+
+
 def process(env, dry_run=False):
     if any(os.path.isfile(os.path.join(pmlib.RUN_DIR,name)) for name in ('publishing-paused','idle-stop')):
         return [item for item in _read() if item.get('status')=='pending']
     if not dry_run:
-        for candidate in _read():
+        items = _read()
+        if any(item.get("status") == "sending" for item in items):
+            recover_interrupted()
+        for candidate in items:
             if not _ready(candidate):
                 continue
+            if not reachable(env):
+                break  # it waits, approved, instead of becoming a failed send
             try:
                 with operation_guard.maintenance(pmlib.ROOT):
                     item = _claim(candidate["id"])

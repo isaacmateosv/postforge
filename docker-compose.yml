@@ -94,7 +94,7 @@ services:
       resources:
         limits:
           cpus: '1.0'
-          memory: 384M
+          memory: 512M
     ports:
       - "127.0.0.1:7233:7233"
 
@@ -117,6 +117,9 @@ services:
     environment:
       - NODE_OPTIONS=--dns-result-order=ipv4first
       - MAIN_URL=${FRONTEND_URL}
+      # Starts Postiz's recovery job: every hour it publishes a queued post whose own timer was lost
+      # (after a move, for example). Without it such a post never goes out and nothing reports it.
+      - RUN_CRON=true
       - TEMPORAL_ADDRESS=temporal:7233
     # Runs the three apps without the pnpm/PM2 wrappers (~300 MB less) and applies the cookie
     # patch as it boots (README Gotchas #5 and #19). tini (init) passes `docker stop` on to them.

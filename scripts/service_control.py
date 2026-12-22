@@ -74,6 +74,22 @@ def start_receiver(env):
     atomic_write(ROOT/'run/wa-inbox.pid',str(child.pid)+'\n')
 
 
+def revive():
+    """Start the background agents again when they are gone but the services run, for example after the
+    computer restarts. Never after an explicit stop, nor during a backup, restore or update."""
+    if not (ROOT/'.env').is_file() or any((ROOT/'run'/name).exists() for name in ('idle-stop','publishing-paused')):return False
+    try:
+        with operation_guard.maintenance(ROOT):
+            operation_guard.assert_idle(ROOT)
+            running=command(['docker','inspect','-f','{{.State.Running}}','pm-evolution-api'],8)
+            if running.returncode or running.stdout.strip()!='true':return False
+            import host_agent
+            start_receiver(pmlib.load_env())
+            host_agent.start()
+            return True
+    except operation_guard.Busy:return False
+
+
 def stop_receiver():
     if not receiver_running():return
     try:pid=int((ROOT/'run/wa-inbox.pid').read_text())

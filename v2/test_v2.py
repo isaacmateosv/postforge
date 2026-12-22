@@ -130,6 +130,33 @@ class TelegramSetupTest(unittest.TestCase):
                 self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
                 self.assertEqual((directory / "settings.env").stat().st_mode & 0o777, 0o600)
 
+class AgentLoop(unittest.TestCase):
+    def test_local_failures_never_end_the_agent(self):
+        import sys, tempfile, types
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            (folder / "token").write_text("123:" + "a" * 30)
+            stop, handled = folder / "stop", []
+            actions = Mock(); actions.tick.side_effect = OSError("docker"); actions.heartbeat_minutes.side_effect = ValueError()
+            talk = Mock()
+            def handle(update, more=False):
+                handled.append((update["update_id"], more))
+                if update["update_id"] == 1:
+                    raise KeyError("bad")
+            talk.handle.side_effect = handle
+            batches = [[{"update_id": n, "message": {"media_group_id": "g"}} for n in (1, 2)] + [{"update_id": 3, "message": {}}]]
+            def telegram(token, method, **_):
+                if batches:
+                    return batches.pop()
+                stop.touch(); return []
+            env = {"TELEGRAM_TOKEN_FILE": str(folder / "token"), "TELEGRAM_OWNER_ID": "7", "POSTFORGE_HOST_WORKER": "1", "POSTFORGE_STOP_FILE": str(stop)}
+            modules = {"telegram_actions": types.SimpleNamespace(Actions=lambda *a: actions), "telegram_flow": types.SimpleNamespace(Conversation=lambda *a: talk)}
+            with patch.dict(os.environ, env), patch.dict(sys.modules, modules), patch.object(bot, "STATE", folder / "telegram.json"), patch.object(bot, "telegram", telegram):
+                bot.run()
+            self.assertEqual(handled, [(1, True), (2, False), (3, False)])
+            self.assertGreaterEqual(actions.tick.call_count, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

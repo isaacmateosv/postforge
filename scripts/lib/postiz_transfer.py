@@ -193,7 +193,21 @@ def rehearse(env, path):
     return 0
 
 
+def hold_overdue(env):
+    """Turn queued posts whose time has passed into drafts. Postiz publishes anything up to two days
+    overdue as soon as it starts, and the old computer may have published it after the backup."""
+    rows = sql(env, 'WITH held AS (UPDATE public."Post" SET state = \'DRAFT\' WHERE state = \'QUEUE\' AND "deletedAt" IS NULL '
+                    'AND "publishDate" < (now() AT TIME ZONE \'utc\') RETURNING 1) SELECT count(*) FROM held')
+    return int(rows[0][0]) if rows else 0
+
+
+def scheduled_ahead(env):
+    rows = sql(env, 'SELECT count(*) FROM public."Post" WHERE state = \'QUEUE\' AND "deletedAt" IS NULL')
+    return int(rows[0][0]) if rows else 0
+
+
 def do_import(env, path, replace):
+    """Returns how many overdue posts were kept as drafts."""
     if running("pm-postiz"):
         raise PMError("Postiz is running. Import before its first start, or stop it: docker compose stop postiz")
     need_postgres()
@@ -233,8 +247,11 @@ def do_import(env, path, replace):
             # If rollback itself failed, keep the old media available for recovery.
             if sys.exc_info()[0] is None or not os.path.lexists(os.path.join(staged, "previous-uploads")):
                 shutil.rmtree(staged, ignore_errors=True)
+    held = hold_overdue(env)
+    if held:
+        info("  %d queued posts whose time already passed are drafts now, so they can't publish twice." % held)
     info("✔ Imported. Now run ./publish-machine.sh start and log in with the existing account.")
-    return 0
+    return held
 
 
 def main():
@@ -251,7 +268,8 @@ def main():
         raise PMError("Give the export file, e.g. exports/postiz-YYYYMMDD-HHMM.tar")
     if args.action == "rehearse":
         return rehearse(env, args.file)
-    return do_import(env, args.file, args.replace)
+    do_import(env, args.file, args.replace)
+    return 0
 
 
 if __name__ == "__main__":

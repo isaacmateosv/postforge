@@ -2,6 +2,7 @@
 import contextlib
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -70,3 +71,19 @@ class ServiceTests(unittest.TestCase):
             start.assert_called_once();stop.assert_called_once();agent_start.assert_called_once();agent_stop.assert_called_once()
         up=[args for args in calls if args[:3]==['docker','compose','up']]
         self.assertIn('--force-recreate',up[0]);self.assertNotIn('ngrok',up[0]);self.assertIn('--no-recreate',up[1])
+
+
+class Revive(unittest.TestCase):
+    def test_agents_return_only_when_nobody_stopped_them(self):
+        import host_agent
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);(root/'run').mkdir();(root/'.env').write_text('A=1\n')
+            answer=subprocess.CompletedProcess([],0,'true\n','')
+            with patch.object(services,'ROOT',root),patch.object(services,'command',return_value=answer) as command,patch.object(services.pmlib,'load_env',return_value={}), \
+                 patch.object(services,'start_receiver') as receiver,patch.object(host_agent,'start') as agent:
+                self.assertTrue(services.revive());receiver.assert_called_once();agent.assert_called_once()
+                (root/'run/publishing-paused').touch();self.assertFalse(services.revive());(root/'run/publishing-paused').unlink()
+                command.return_value=subprocess.CompletedProcess([],0,'false\n','');self.assertFalse(services.revive())
+                command.return_value=answer
+                with services.file_lock.exclusive(str(root/'run/maintenance.lock'),blocking=False):self.assertFalse(services.revive())
+                agent.assert_called_once()

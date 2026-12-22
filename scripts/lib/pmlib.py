@@ -137,7 +137,8 @@ def psql(sql, env):
         "-U", env.get("POSTGRES_USER", "postiz"), "-d", env.get("POSTGRES_DB", "postiz"),
         "-t", "-A", "-F", "\t", "-v", "ON_ERROR_STOP=1", "-c", sql,
     ])
-    return [line.split("\t") for line in out.splitlines() if line]
+    # Only psql's own newline ends a row: splitlines() also cuts at U+2028 and others inside a message.
+    return [line.split("\t") for line in out.split("\n") if line]
 
 
 def which(binary):

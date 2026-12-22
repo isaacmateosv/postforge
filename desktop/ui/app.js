@@ -73,6 +73,7 @@ function localize() {
   renderSteps();
   renderDestinations();
   renderSelectAll();
+  if (state.options) fillLocations(true);
   if (state.selected >= 0) renderReview();
   $("workspace-status").textContent = text("Private data · on your device", "Datos privados · en tu equipo");
   if (state.dashboard) renderDashboard();
@@ -283,6 +284,7 @@ function delivery() {
   $("text-warning").hidden = state.media.length > 0;
   $("placement").disabled = state.media.length === 0;
   $("wa-text-options").hidden = state.media.length > 0;
+  suggestTime();
   renderDestinations();
   showPage("delivery");
 }
@@ -320,6 +322,7 @@ function updateNetworkOptions() {
   $("wa-text-options").hidden = state.media.length > 0 || !selected.has("whatsapp");
   renderSelectAll();
   renderYouTubeRoute();
+  renderLocation();
 }
 
 // One button selects every supported destination and, once they all are, clears them again.
@@ -344,8 +347,7 @@ function form() {
     cover_image: state.cover,
     cover_second: $("cover-second").value || null,
     final_tag: $("final-tag").value,
-    location_id: $("location-id").value.trim(),
-    threads_location_id: $("threads-location-id").value.trim(),
+    ...locationFields(),
     language: state.language,
     youtube_mode: $("youtube-mode").value,
     whatsapp_background: $("wa-background").value,
@@ -353,9 +355,43 @@ function form() {
   };
 }
 
-function fillLocations() {
-  $("location-id").value = state.options.location_id || "";
-  $("threads-location-id").value = state.options.threads_location_id || "";
+// Locations are picked by name from the saved places (places.js manages them).
+function placeName(place) {
+  return place.name || text("Facebook Page ", "Página de Facebook ") + (place.id || place.threads_id);
+}
+function fillPlaces(select, book, chosen) {
+  const options = [["", text("No location", "Sin ubicación")]].concat((book?.places || []).map(place =>
+    [place.key, placeName(place) + (place.key === book.default_place && select.id === "location-id" ? text(" · default", " · predeterminada") : "")]));
+  select.replaceChildren(...options.map(([value, label]) => {
+    const option = document.createElement("option"); option.value = value; option.textContent = label; return option;
+  }));
+  select.value = options.some(([value]) => value === chosen) ? chosen : "";
+}
+// A new composer starts with the default; keep=true redraws the list around the current choice.
+function fillLocations(keep = false) {
+  fillPlaces($("location-id"), state.options, keep ? $("location-id").value : state.options.default_place || "");
+  renderLocation();
+}
+function locationFields() {
+  const place = (state.options?.places || []).find(item => item.key === $("location-id").value);
+  return {location_id: place?.id || "", threads_location_id: state.options?.threads_location_enabled && place?.threads_id || ""};
+}
+// Says where the tag will show for these choices, and hides the field when nothing can carry one.
+function renderLocation() {
+  const chosen = new Set([...$("destinations").querySelectorAll("input:checked")].map(input => input.value));
+  const threads = !!state.options?.threads_location_enabled && chosen.has("threads");
+  const stories = state.media.length > 0 && $("placement").value === "story";
+  const video = state.media.some(path => /\.(mp4|mov|m4v|webm|mkv|avi|3gp)$/i.test(path));
+  $("location-row").hidden = stories || !chosen.has("instagram") && !chosen.has("facebook") && !threads;
+  const place = (state.options?.places || []).find(item => item.key === $("location-id").value);
+  if (!place) { $("location-hint").textContent = ""; return; }
+  const shows = [];
+  if (place.id && !stories && chosen.has("instagram")) shows.push("Instagram");
+  if (place.id && !stories && chosen.has("facebook") && !video) shows.push("Facebook");
+  if (place.threads_id && threads) shows.push("Threads");
+  $("location-hint").textContent = [place.address, shows.length ? text("Shows on ", "Se muestra en ") + shows.join(", ")
+    : text("None of these posts can show it", "Ninguna de estas publicaciones puede mostrarla")].filter(Boolean).join(" · ")
+    + (video && chosen.has("facebook") && place.id && !stories ? text(". Facebook videos can't carry a location.", ". Los videos de Facebook no admiten ubicación.") : "");
 }
 
 function current() { return state.history[state.selected]; }
@@ -744,10 +780,18 @@ async function refreshDashboard(force=false) {
   finally { state.dashboardPending = false; }
 }
 
+function minutesFromNow(minutes) {
+  return new Intl.DateTimeFormat("sv-SE", {timeZone:state.options?.timezone || "America/Guayaquil",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false}).format(new Date(Date.now() + minutes * 60000)).replace(" ", "T");
+}
 function soon() {
-  const date = new Date(Date.now() + 10 * 60000);
-  $("post-at").value = new Intl.DateTimeFormat("sv-SE", {timeZone:state.options?.timezone || "America/Guayaquil",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false}).format(date).replace(" ", "T");
+  $("post-at").value = state.suggestedTime = minutesFromNow(10);
   invalidate();
+}
+// Ten minutes from now, kept current until the person picks a time. A picked time stays unless it is
+// already too close to schedule (5 minutes); a plan under review keeps the time it was prepared for.
+function suggestTime() {
+  const value = $("post-at").value;
+  if (!state.history.length && (!value || value === state.suggestedTime || value < minutesFromNow(5))) soon();
 }
 
 let waTimer = null;
@@ -952,13 +996,10 @@ async function loadOptions() {
     state.options = await engine("options");
     $("storage-location").textContent = state.options.workspace;
     $("zone").textContent = state.options.timezone;
-    $("threads-location-row").hidden = !state.options.threads_location_enabled;
-    if(!state.defaultsLoaded && !$("body").value){$("final-tag").value = state.options.final_tag;fillLocations();}
-    const tomorrow = new Date(Date.now() + 86400000);
-    const pieces = new Intl.DateTimeFormat("sv-SE", {
-      timeZone: state.options.timezone, year: "numeric", month: "2-digit", day: "2-digit"
-    }).format(tomorrow);
-    if(!$("post-at").value)$("post-at").value = pieces + "T09:00";
+    const fresh=!state.defaultsLoaded && !$("body").value;
+    if(fresh)$("final-tag").value = state.options.final_tag;
+    fillLocations(!fresh && !!state.defaultsLoaded);
+    suggestTime();
     state.defaultsLoaded=true;
     renderDestinations();
     showNotice("postiz");
@@ -989,8 +1030,8 @@ $("body").oninput = () => {
   $("body").style.height = Math.min(300, $("body").scrollHeight) + "px";
 };
 document.querySelectorAll('input[name="mode"]').forEach(input => input.onchange = () => { invalidate(); updateModeHint(); });
-for (const id of ["post-at", "placement", "final-tag", "location-id", "threads-location-id", "cover-second", "youtube-mode", "wa-background"]) {
-  $(id).onchange = () => { if (id === "cover-second") { state.cover = null; renderMedia(); } invalidate(); if(id==="youtube-mode")renderYouTubeRoute(); };
+for (const id of ["post-at", "placement", "final-tag", "location-id", "cover-second", "youtube-mode", "wa-background"]) {
+  $(id).onchange = () => { if (id === "cover-second") { state.cover = null; renderMedia(); } invalidate(); if(id==="youtube-mode")renderYouTubeRoute(); if(id==="placement" || id==="location-id")renderLocation(); };
 }
 bind("add-media", addMedia);
 bind("clear-media", () => { state.media = []; state.cover = null; $("cover-second").value=""; invalidate(); renderMedia(); });
@@ -1159,6 +1200,8 @@ window.addEventListener("focus", () => { if (state.page === "home") refreshDashb
 engine("telegram_resume").catch(() => {
   $("telegram-open").textContent = text("Telegram · paused", "Telegram · en pausa");
 });
+// Docker can finish starting after the app does, and an agent can end: bring them back unattended.
+setInterval(() => { if (!state.serviceBusy && !state.networkBusy && !state.updateInstalling) engine("telegram_resume").catch(() => {}); }, 5*60*1000);
 
 // Native tray mirrors the same window workflows, without creating a second app.
 function activityCount() {
@@ -1340,6 +1383,14 @@ function backupWhatsAppNote(data){
   if(data.whatsapp_contacts)return "\n"+text("WhatsApp: link the same phone to bring back its ","WhatsApp: vincula el mismo teléfono para recuperar sus ")+count(data.whatsapp_contacts)+text(" Status contacts."," contactos de Estado.");
   return "";
 }
+// What a move changes about pending work, so nothing goes out twice or gets forgotten.
+function backupPendingNote(data){
+  const lines=[];
+  if(data.posts_scheduled)lines.push(data.posts_scheduled+text(" scheduled posts continue here once services start. They can go out up to an hour late; set the time again in Postiz if it must be exact."," publicaciones programadas continúan aquí cuando inicies los servicios. Pueden salir hasta una hora tarde; vuelve a fijar la hora en Postiz si debe ser exacta."));
+  if(data.posts_held)lines.push(data.posts_held+text(" posts whose time already passed are drafts now, so they can't publish twice. Check whether the old computer sent them."," publicaciones cuya hora ya pasó ahora son borradores, para que no salgan dos veces. Revisa si el computador anterior las envió."));
+  if(data.statuses_waiting)lines.push(data.statuses_waiting+text(" WhatsApp Statuses wait for your approval on the Dashboard."," Estados de WhatsApp esperan tu aprobación en Inicio."));
+  return lines.length?"\n"+lines.join("\n"):"";
+}
 function backupComplete(action,data){
   if(action==="inspect"){
     if(data.file)state.backupPath=data.file;
@@ -1353,7 +1404,7 @@ function backupComplete(action,data){
     $("backup-result").textContent=text("Verified encrypted backup saved:\n","Respaldo cifrado y verificado guardado:\n")+data.file+"\nSHA-256: "+data.sha256;
     $("backup-stage").textContent=text("Complete","Completado");
   }else{
-    backupClearInspection();$("backup-result").textContent=text("Restored. Services remain stopped. Before starting: verify the public URL, gateway login, channels and schedules. Check WhatsApp linking. Enable Telegram only after the previous host is stopped.","Restaurado. Los servicios siguen detenidos. Antes de iniciarlos, verifica la URL pública, el acceso seguro, los canales y los horarios. Revisa la vinculación de WhatsApp. Activa Telegram solo cuando el equipo anterior esté detenido.")+backupWhatsAppNote(data)+(data.rollback?"\n"+text("Rollback backup: ","Respaldo de recuperación: ")+data.rollback:"");
+    backupClearInspection();$("backup-result").textContent=text("Restored. Services remain stopped. Before starting: verify the public URL, gateway login, channels and schedules. Check WhatsApp linking. Enable Telegram only after the previous host is stopped.","Restaurado. Los servicios siguen detenidos. Antes de iniciarlos, verifica la URL pública, el acceso seguro, los canales y los horarios. Revisa la vinculación de WhatsApp. Activa Telegram solo cuando el equipo anterior esté detenido.")+backupWhatsAppNote(data)+backupPendingNote(data)+(data.rollback?"\n"+text("Rollback backup: ","Respaldo de recuperación: ")+data.rollback:"");
   }
 }
 async function backupObserve(){
@@ -1702,7 +1753,7 @@ async function preferencesOpen(){
   try{
     const result=await engine("preferences");if(request!==state.preferencesRequest || !$("preferences-dialog").open)return;state.preferences=result;
     $("preference-days").value=result.retention_days;$("preference-tag").value=result.final_tag;$("preference-model").value=result.model;
-    $("preference-location").value=result.location_id || "";$("preference-threads-location").value=result.threads_location_id || "";$("preference-threads-row").hidden=!result.threads_location_enabled;
+    fillPlaces($("preference-location"),result,result.default_place || "");
     $("preference-models").replaceChildren();for(const name of result.models || []){const option=document.createElement("option");option.value=name;$("preference-models").append(option);}
     $("preference-model-state").textContent=result.model_ready===true?text("✓ Installed model found","✓ Se encontró el modelo instalado"):result.model_ready===false?text("This model was not found in Ollama. Exact words still work; install or choose a model before generating captions.","No se encontró este modelo en Ollama. Puedes conservar tus palabras; instala o elige un modelo antes de generar textos."):text("Ollama could not be checked. Exact words still work.","No se pudo comprobar Ollama. Puedes seguir conservando tus palabras.");
     $("preferences-feedback").textContent=result.configured?"":text("Configure or restore this installation before saving defaults.","Configura o restaura esta instalación antes de guardar los valores predeterminados.");$("preferences-save").disabled=!result.configured;
@@ -1713,8 +1764,9 @@ bind("preferences-save",async()=>{
   state.preferencesRequest=(state.preferencesRequest||0)+1;
   $("preferences-save").disabled=true;
   try{
-    const saved=await engine("preferences_save",{retention_days:Number($("preference-days").value),final_tag:$("preference-tag").value,model:$("preference-model").value.trim(),location_id:$("preference-location").value.trim(),threads_location_id:$("preference-threads-location").value.trim()});state.preferences=saved;
-    if(state.options)Object.assign(state.options,{final_tag:saved.final_tag,location_id:saved.location_id,threads_location_id:saved.threads_location_enabled?saved.threads_location_id:""});
+    const place=(state.preferences?.places || []).find(item=>item.key===$("preference-location").value);
+    const saved=await engine("preferences_save",{retention_days:Number($("preference-days").value),final_tag:$("preference-tag").value,model:$("preference-model").value.trim(),location_id:place?.id || "",threads_location_id:place?.threads_id || ""});state.preferences=saved;
+    if(state.options){Object.assign(state.options,{final_tag:saved.final_tag,places:saved.places,default_place:saved.default_place});fillLocations(true);}
     $("preferences-feedback").textContent=text("✓ Defaults saved for new plans. Existing reviews are unchanged. No files were deleted.","✓ Se guardaron los valores para planes nuevos. Las revisiones existentes no cambiaron. No se eliminó ningún archivo.");
   }catch(error){$("preferences-feedback").textContent=friendlyError(error);}
   finally{$("preferences-save").disabled=false;}

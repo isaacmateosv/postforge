@@ -105,7 +105,7 @@ class ComposerTests(unittest.TestCase):
         def stops_while_posting(env, p, dry_run, schedule, progress):
             progress["creating"] = True
             raise pmlib.PMError("provider error")
-        with patch.object(plan_post.operation_guard, "maintenance", lambda root: contextlib.nullcontext()):
+        with patch.object(plan_post.operation_guard, "maintenance", lambda root, **_: contextlib.nullcontext()):
             for fake, created_nothing in ((stops_before_posting, True), (stops_while_posting, False)):
                 with patch.object(plan_post, "_run", fake), self.assertRaises(pmlib.PMError) as caught:
                     plan_post.run(self.env, {}, False, schedule=True)

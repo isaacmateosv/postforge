@@ -119,6 +119,9 @@ def create_bundle(folder, password, progress):
         manifest={'version':(ROOT/'VERSION').read_text().strip(),'created':time.time(),'gateway':(work/'gateway.enc').is_file()}
         audience=whatsapp_audience(env)
         if audience:manifest['whatsapp_audience']=audience
+        import whatsapp_pending
+        statuses=whatsapp_pending.carry()
+        if statuses:manifest['whatsapp_statuses']=statuses
         (work/'manifest.json').write_text(json.dumps(manifest))
         with tarfile.open(work/'bundle.tar','w') as archive:
             for name in MEMBERS:
@@ -147,10 +150,13 @@ def inspect_bundle(path,password,progress,restore=False,replace=False,expected=N
         try:bundle=json.loads((parts/'manifest.json').read_text())
         except ValueError:raise ValueError('Unsupported backup contents.') from None
         audience=desktop_status.valid_audience(bundle.get('whatsapp_audience') if isinstance(bundle,dict) else None)
+        statuses=bundle.get('whatsapp_statuses') if isinstance(bundle,dict) else None
+        statuses=statuses if isinstance(statuses,list) else []
         info={'fingerprint':fingerprint,'file':str(path),'tables':len(manifest['rows']),'rows':sum(manifest['rows'].values()),
               'media_files':manifest['upload_files'],'media_bytes':manifest['upload_bytes'],'gateway':gateway.is_dir(),
               'telegram':bool(incoming.get('TELEGRAM_OWNER_ID')),'created':manifest.get('created_at'),'restored':False,
-              'whatsapp_contacts':len(audience['contacts']) if audience else 0}
+              'whatsapp_contacts':len(audience['contacts']) if audience else 0,
+              'whatsapp_statuses':len(statuses)}
         if not restore:return info
         initialized=(ROOT/'data/postgres/PG_VERSION').is_file()
         if initialized and not replace:raise ValueError('Existing data found. Explicit replacement approval is required. / Hay datos existentes. Debes confirmar su reemplazo.')
@@ -188,7 +194,7 @@ def inspect_bundle(path,password,progress,restore=False,replace=False,expected=N
                 from tunnel_url import check_gateway_config,read_setting
                 check_gateway_config(ROOT/'.env',read_setting(stage.read_text(),'NGROK_DOMAIN'))
             progress('Verifying and restoring posts and media / Verificando y restaurando datos',70)
-            transfer.do_import(incoming,str(parts/'postiz.tar'),replace)
+            held=transfer.do_import(incoming,str(parts/'postiz.tar'),replace)
         except Exception:
             if previous_env is not None:telegram_settings.atomic_write(ROOT/'.env',previous_env.decode())
             elif (ROOT/'.env').exists():(ROOT/'.env').unlink()
@@ -200,14 +206,17 @@ def inspect_bundle(path,password,progress,restore=False,replace=False,expected=N
                 private_write(provider_override,provider_previous,work)
             else:provider_override.unlink(missing_ok=True)
             raise
-        restored_now=0
+        restored_now=0;waiting=0;ahead=0
+        import whatsapp_pending
+        try:waiting=whatsapp_pending.bring(statuses);ahead=transfer.scheduled_ahead(incoming)
+        except (pmlib.PMError,ValueError,OSError):pass
         if audience:
             # Linking the same phone afterwards gives it these contacts back (desktop_status.restore_audience).
             desktop_status.save_carryover(audience)
             try:restored_now=desktop_status.restore_audience_now(incoming)
             except (pmlib.PMError,ValueError,OSError):pass
         info.update(restored=True,rollback=rollback['file'] if rollback else None,services_stopped=True,telegram_paused=True,
-                    whatsapp_contacts_restored=restored_now)
+                    whatsapp_contacts_restored=restored_now,posts_held=held,posts_scheduled=ahead,statuses_waiting=waiting)
         return info
 
 

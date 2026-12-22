@@ -30,6 +30,10 @@ def dispatch(operation, payload):
     if operation in ("preferences","preferences_save"):
         import preferences
         return preferences.save(payload) if operation=="preferences_save" else preferences.status()
+    if operation in ("places","places_save","places_remove","places_pages"):
+        import places, preferences
+        if operation=="places_pages":return places.pages(pmlib.load_env())
+        return preferences.place_save(payload) if operation=="places_save" else preferences.place_remove(payload) if operation=="places_remove" else preferences.places_status()
     if operation=="requirements":
         import requirements_check
         return requirements_check.check()
@@ -131,9 +135,8 @@ def dispatch(operation, payload):
     if operation.startswith("telegram_"):
         import telegram_settings
         if operation == "telegram_resume":
-            if telegram_settings.active(telegram_settings.configuration()):
-                import host_agent
-                host_agent.start()
+            import service_control
+            service_control.revive()
             return telegram_settings.status()
         actions = {"telegram_status": lambda: telegram_settings.status(),
                    "telegram_inspect": lambda: telegram_settings.inspect(payload),

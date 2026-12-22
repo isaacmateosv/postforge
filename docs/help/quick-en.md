@@ -31,13 +31,13 @@ With no media, PostForge offers Facebook feed posts, Threads and WhatsApp text S
 
 ## 2 · Choose delivery
 
-Select connected destinations, local date/time and formats. **Soon · +10 min** fills a nearby future time. “Posts and stories where supported” includes both; a long Story can produce several segments rather than duplicate posts.
+Select connected destinations, local date/time and formats. The suggested time is 10 minutes from now; **Soon · +10 min** returns to it. “Posts and stories where supported” includes both; a long Story can produce several segments rather than duplicate posts.
 
 Expand **Caption and cover options** to choose an image or a video timestamp. The preview and green confirmation show that the selection is ready; the plan explains which destinations can use it. If you skip a supported cover, PostForge asks whether to continue. Changing media or a cover afterward requires another review.
 
 The optional business hashtag starts empty on fresh installations. It follows the generated topical hashtags. Set a reusable default in **Settings → Edit preferences**, or override it for this plan.
 
-**Location** tags a place on Instagram posts and reels, and on Facebook photo and text posts. Enter the numeric ID of a Facebook Page that shows an address, save a default in **Settings → Edit preferences**, or leave it blank. Stories, Facebook videos, YouTube, TikTok and WhatsApp Status do not accept one.
+**Location** tags a place on Instagram posts and reels, and on Facebook photo and text posts. Pick it by name on the Delivery step, or choose **No location**. **Places…** adds your own Facebook Pages with one click, or any other place by its Facebook Page ID; on a Mac, **Which one am I near?** sorts them by distance. Set what new posts start with in **Settings → Edit preferences**. Stories, Facebook videos, YouTube, TikTok and WhatsApp Status do not accept one.
 
 For YouTube, Automatic uses portrait/square media for Shorts and landscape media for a regular video. A long Short gets a separate **2:59** copy; other destinations keep their own media. A short vertical video remains a Short even if you call it a regular video. Supply the appropriate aspect ratio; PostForge does not crop a landscape video automatically.
 
@@ -125,6 +125,9 @@ TryCloudflare’s temporary hostname can change after a connector restart, and C
 3. Read the result, enter the passphrase again and confirm that the old publishing host is stopped. Replacing existing data requires an extra confirmation and rollback backup.
 4. After restore, services and Telegram remain paused. Check the public URL, gateway, channel sessions and timezone, then start services and explicitly enable Telegram.
 5. The WhatsApp session never moves with a backup, so link the phone again by QR. Backups keep the contacts behind the "all contacts" Status audience: linking the same phone brings them back.
+6. Scheduled posts continue on the new computer, up to an hour late the first time. Posts whose time already passed become drafts so they can't publish twice; check whether the old computer sent them. Unsent WhatsApp Statuses wait for your approval.
+
+**For a computer that stays on:** let Docker and PostForge open at login, and turn off sleep. PostForge restarts its background agents while it is open.
 
 Backup encryption is built into the app; no separate OpenSSL is needed. Backups stay in the standard OpenSSL format.
 
@@ -136,7 +139,7 @@ Updates run at startup and every six hours. The tray marks an available update; 
 
 **Manage services** stops only this stack after confirming no scheduled/approved work is waiting. It pauses WhatsApp intake and leaves shared Docker/Ollama tools and other projects alone. Start it again before publishing. Telegram’s lightweight host receiver may stay available while the computer is awake. Automatic legacy Swift sleep/wake controls are not part of the Rust client. Keep the host awake for scheduled delivery.
 
-**History & caption defaults** uses 30 days by default. Unused staged WhatsApp files are cleaned automatically; referenced media and saved Postiz posts are protected. Changing the window does not delete immediately or reset approval identifiers. Do not expect a 30-day setting to delete every historical Postiz video. The technical guide explains explicit broader cleanup.
+**Post defaults & history** keeps 30 days of history by default. Unused staged WhatsApp files are cleaned automatically; referenced media and saved Postiz posts are protected. Changing the window does not delete immediately or reset approval identifiers. Do not expect a 30-day setting to delete every historical Postiz video. The technical guide explains explicit broader cleanup.
 
 **Remove posts** previews unpublished drafts/failed entries and queued work before confirmation. It does not remove content already published on social networks. A send already in progress may finish. Check platform history before retrying a failed batch.
 

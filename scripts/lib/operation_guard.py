@@ -38,17 +38,27 @@ def assert_idle(root):
 _held=threading.local()
 
 @contextmanager
-def maintenance(root):
+def maintenance(root, wait=0):
+    """`wait`: seconds to queue behind a running task, for example a Status on its way to every contact."""
     key=str(Path(root).resolve())
     held=getattr(_held,'roots',set())
     if key in held:
         yield
         return
     path=Path(root)/'run/maintenance.lock';path.parent.mkdir(parents=True,exist_ok=True)
-    try:
-        with file_lock.exclusive(str(path),blocking=False):
-            _held.roots=held|{key}
-            try:yield
-            finally:_held.roots=held
-    except (BlockingIOError,PermissionError):
-        raise Busy('Another backup, migration or publishing task is running. Wait for it to finish. / Hay otro respaldo, migración o publicación en curso. Espera a que termine.') from None
+    deadline=time.monotonic()+wait
+    while True:
+        lease=file_lock.exclusive(str(path),blocking=False)
+        try:
+            lease.__enter__()
+            break
+        except (BlockingIOError,PermissionError):
+            if time.monotonic()<deadline:
+                time.sleep(1)
+                continue
+        raise Busy('Another backup, migration or publishing task is running. Wait for it to finish. / Hay otro respaldo, migración o publicación en curso. Espera a que termine.')
+    _held.roots=held|{key}
+    try:yield
+    finally:
+        _held.roots=held
+        lease.__exit__(None,None,None)

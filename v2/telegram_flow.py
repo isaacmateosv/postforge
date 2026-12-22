@@ -3,11 +3,21 @@
 """Owner-only guided composer with versioned buttons and durable submission guards."""
 import json
 from pathlib import Path
+import re
 import secrets
 import time
 from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from telegram_worker import TelegramError
 
 TTL = 24 * 3600
+RESENDS = 5  # attempts to deliver one answer before moving on to the next message
+IDLE = (None, "done", "status_approved")
+GREETING = re.compile(r"\W*(?:hi|hello|hey|hola|buen[oa]s?(?: (?:d[ií]as|tardes|noches))?|menu|menú|help|ayuda)\W*", re.IGNORECASE)
+
+TIME_PROMPT = ("When? Write it your way, like “tomorrow 7:15 pm”, “Friday at 18:00” or 2026-12-15 19:30.",
+               "¿Cuándo? Escríbelo a tu manera: «mañana a las 19:15», «viernes a las 18:00» o 2026-12-15 19:30.")
 
 
 class Conversation:
@@ -19,8 +29,14 @@ class Conversation:
         self.send = send
         self.write = save
         self.state = {}
+        self.quiet = False
         if self.path.exists():
-            self.state = json.loads(self.path.read_text())
+            try:
+                self.state = json.loads(self.path.read_text())
+            except ValueError:
+                self.state = {}  # a damaged conversation starts over; it must not stop the agent
+        if not isinstance(self.state, dict):
+            self.state = {}
         if self.state.get("owner") != owner:
             self.state = {}
         if self.state.get("stage") == "submitting":
@@ -35,6 +51,8 @@ class Conversation:
         self.write(self.path, self.state)
 
     def emit(self, message, rows):
+        if self.quiet:
+            return self.persist()
         self.state["version"] = self.state.get("version", 0) + 1
         self.persist()
         prefix = self.state.get("id", "home") + ":" + str(self.state["version"]) + ":"
@@ -76,7 +94,7 @@ class Conversation:
         self.emit(note, rows)
 
     def resume(self):
-        renderers = {"ready":self.ready,"review":self.review,"confirm":self.review,"assets":self.assets,"destinations":self.destinations,"time":self.times,"formats":self.formats}
+        renderers = {"done":self.receipt,"place":self.choose_place,"ready":self.ready,"review":self.review,"confirm":self.review,"assets":self.assets,"destinations":self.destinations,"time":self.times,"formats":self.formats}
         stage=self.state.get("stage")
         if stage in renderers:
             return renderers[stage]()
@@ -85,21 +103,30 @@ class Conversation:
                  "wait_cover":("Send one cover image.","Envía una imagen de portada."),
                  "wait_frame":("Send the cover second, for example 12.5.","Envía el segundo de portada, por ejemplo 12,5."),
                  "wait_tag":("Send a hashtag, or - to omit it.","Envía una etiqueta o - para omitirla."),
-                 "wait_time":("Send YYYY-MM-DD HH:MM, for example 2026-12-15 19:30.","Envía AAAA-MM-DD HH:MM, por ejemplo 2026-12-15 19:30."),
+                 "wait_time":TIME_PROMPT,
                  "edit":("Send the complete replacement caption.","Envía el texto completo corregido.")}
         if stage in prompts:
             return self.emit(self.t(*prompts[stage]),[[(self.t("Cancel","Cancelar"),"cancel")]])
         if stage == "mode":
-            return self.emit(self.t("How should we prepare the caption?","¿Cómo preparamos el texto?"),[[(self.t("Write from my idea","Redactar a partir de mi idea"),"mode_idea")],[(self.t("Use my exact words","Usar mis palabras exactas"),"mode_exact")],[(self.t("Cancel","Cancelar"),"cancel")]])
+            return self.choose_mode()
         self.home()
 
-    def start(self):
+    def begin(self):
         self.actions.discard(self.state.get("data") or {})
-        last_update = self.state.get("last_update", -1)
+        last_update, unsent = self.state.get("last_update", -1), self.state.get("unsent")
         self.state = {"owner": self.owner, "id": secrets.token_hex(4), "version": 0,
                       "created_at": time.time(), "stage": "mode", "last_update": last_update,
                       "data": {"media": [], "language": "es" if self.es else "en", "placement": "both"},
                       "history": [], "selected": -1}
+        if unsent:
+            self.state["unsent"] = unsent
+
+    def start(self):
+        self.begin()
+        self.choose_mode()
+
+    def choose_mode(self):
+        self.state["stage"] = "mode"
         self.emit(self.t("1 · How should we prepare the caption?", "1 · ¿Cómo preparamos el texto?"), [
             [(self.t("Write from my idea", "Redactar a partir de mi idea"), "mode_idea")],
             [(self.t("Use my exact words", "Usar mis palabras exactas"), "mode_exact")],
@@ -143,13 +170,20 @@ class Conversation:
             [(self.t("Back to destinations", "Volver a destinos"), "back_destinations"),
              (self.t("Cancel", "Cancelar"), "cancel")]])
 
+    def evening_ahead(self):
+        try:
+            now = datetime.now(ZoneInfo(self.state["options"]["timezone"]))
+        except (KeyError, TypeError, ValueError, OSError):
+            return True
+        return (now.hour, now.minute) < (18, 50)
+
     def times(self):
         self.state["stage"] = "time"
-        self.emit(self.t("4 · Choose a future time in your configured local timezone.",
-                         "4 · Elige una hora futura en tu zona horaria configurada."), [
-            [(self.t("Today 19:00", "Hoy 19:00"), "time_today"),
-             (self.t("Tomorrow 09:00", "Mañana 09:00"), "time_tomorrow")],
+        self.emit(self.t("4 · When? Tap an option or write it, like “tomorrow 7:15 pm”.",
+                         "4 · ¿Cuándo? Toca una opción o escríbelo, por ejemplo «mañana a las 19:15»."), [
             [(self.t("In 10 minutes", "En 10 minutos"), "time_soon")],
+            ([(self.t("Today 19:00", "Hoy 19:00"), "time_today")] if self.evening_ahead() else [])
+            + [(self.t("Tomorrow 09:00", "Mañana 09:00"), "time_tomorrow")],
             [(self.t("Enter date and time", "Ingresar fecha y hora"), "time_custom")],
             [(self.t("Back to destinations", "Volver a destinos"), "back_destinations")],
             [(self.t("Cancel", "Cancelar"), "cancel")]])
@@ -171,13 +205,49 @@ class Conversation:
                   "\n🗓 " + when + " · " + options.get("timezone",self.t("local time","hora local")) +
                   "\n✍ " + (self.t("Your exact words","Tus palabras exactas") if data["mode"]=="exact" else self.t("Write from your idea","Redactar a partir de tu idea")) +
                   "\n" + cover + "\n# " + self.t("Business hashtag: ","Etiqueta del negocio: ") + (data.get("final_tag") or self.t("Not set","Sin configurar")) +
+                  ("\n🗺 " + self.t("Location: ","Ubicación: ") + self.place_name() if self.places() else "") +
                   "\n\n" + self.t("Nothing is published yet. Bake, review, then confirm.","Aún no se publica nada. Hornea, revisa y luego confirma."), [
             [(self.t("👨‍🍳 Bake and review", "👨‍🍳 Hornea y revisa"), "bake")],
             [(self.t("Cover frame…", "Fotograma de portada…"), "cover_frame"),
              (self.t("Cover image…", "Imagen de portada…"), "cover_image")],
-            [(self.t("Business hashtag…", "Etiqueta del negocio…"), "tag")],
+            [(self.t("Business hashtag…", "Etiqueta del negocio…"), "tag")]
+            + ([(self.t("Location…", "Ubicación…"), "place")] if self.places() else []),
             [(self.t("Change delivery", "Cambiar destinos"), "delivery"),
              (self.t("Cancel", "Cancelar"), "cancel")]])
+
+    def places(self):
+        return (self.state.get("options") or {}).get("places") or []
+
+    def place_name(self):
+        data = self.state["data"]
+        chosen = data.get("place", (self.state.get("options") or {}).get("default_place", ""))
+        place = next((item for item in self.places() if item["key"] == chosen), None)
+        return self.place_label(place) if place else self.t("No location", "Sin ubicación")
+
+    def place_label(self, place):
+        return place["name"] or self.t("Facebook Page ", "Página de Facebook ") + (place["id"] or place["threads_id"])
+
+    def choose_place(self):
+        self.state["stage"] = "place"
+        self.emit(self.t("Which location should this post carry?\nOnly Instagram posts and reels, and Facebook photo or text posts, can show it.",
+                         "¿Qué ubicación lleva esta publicación?\nSolo se muestra en publicaciones y reels de Instagram, y en publicaciones de Facebook con fotos o texto."),
+                  [[(self.place_label(item)[:60], "place_" + str(index))] for index, item in enumerate(self.places())]
+                  + [[(self.t("No location", "Sin ubicación"), "place_none")], [(self.t("Back", "Volver"), "place_back")]])
+
+    def receipt(self):
+        receipt = self.state.get("receipt") or {}
+        when = ""
+        if self.state.get("history"):
+            when = self.current()["plan"].get("when_local", "")
+        rows = [[(self.t("New post", "Nueva publicación"), "new")]]
+        if receipt.get("whatsapp_pending_id") and not receipt.get("whatsapp_scheduled"):
+            rows.insert(0, [(self.t("Review WhatsApp approval…", "Revisar aprobación de WhatsApp…"), "status_approval")])
+        if self.state.get("submit_mode") == "schedule":
+            note = self.t("✓ Scheduled for ", "✓ Programado para ") + when + self.t(". You can follow it in the Postiz calendar.", ". Puedes seguirlo en el calendario de Postiz.")
+        else:
+            note = self.t("✓ Drafts saved. Approve them in the Postiz calendar; nothing is published until you do.",
+                          "✓ Borradores guardados. Apruébalos en el calendario de Postiz; nada se publica hasta entonces.")
+        self.emit(note, rows)
 
     def current(self):
         return self.state["history"][self.state["selected"]]
@@ -220,7 +290,8 @@ class Conversation:
                      (self.t("Cancel", "Cancelar"), "cancel")])
         self.emit(body, rows)
 
-    def handle(self, update):
+    def handle(self, update, more=False):
+        self.quiet = more
         message = update.get("message")
         callback = update.get("callback_query")
         container = message or (callback or {}).get("message") or {}
@@ -229,11 +300,28 @@ class Conversation:
         if chat.get("type") != "private" or chat.get("id") != self.owner or actor.get("id") != self.owner:
             return False
         update_id = update.get("update_id", -1)
+        unsent = self.state.get("unsent") or {}
         if update_id >= 0 and update_id <= self.state.get("last_update", -1):
+            if unsent.get("id") == update_id:
+                # It was acted on, but Telegram never took the answer: show the current step again.
+                self.state["unsent"] = {"id": update_id, "tries": unsent.get("tries", 0) + 1}
+                self.persist()
+                if self.state["unsent"]["tries"] <= RESENDS:
+                    self.resume()
+                self.delivered()
             return True
         if update_id >= 0:
-            self.state["last_update"] = update_id
+            self.state.update(last_update=update_id, unsent={"id": update_id, "tries": 0})
             self.persist()
+        self.answer(message, callback)
+        self.delivered()
+        return True
+
+    def delivered(self):
+        if self.state.pop("unsent", None):
+            self.persist()
+
+    def answer(self, message, callback):
         if message:
             value = message.get("text", "").strip()
             if value in ("/start", "/help"):
@@ -249,7 +337,10 @@ class Conversation:
             else:
                 self.accept_message(message)
             return True
-        self.send("answerCallbackQuery", callback_query_id=callback["id"])
+        try:
+            self.send("answerCallbackQuery", callback_query_id=callback["id"])
+        except TelegramError:
+            pass  # only stops the button's spinner; Telegram refuses it for taps made while offline
         expected = self.state.get("id", "home") + ":" + str(self.state.get("version", 0)) + ":"
         value = callback.get("data", "")
         action = value[len(expected):] if value.startswith(expected) else ""
@@ -261,6 +352,8 @@ class Conversation:
             return True
         try:
             self.accept_button(value[len(expected):])
+        except TelegramError:
+            raise
         except Exception:
             self.send("sendMessage", chat_id=self.owner, text=self.t(
                 "The action could not finish. Check local services and the calendar before submitting again.",
@@ -272,18 +365,33 @@ class Conversation:
         if self.state.get("stage") == "submitting":
             return
         self.actions.discard(self.state.get("data") or {})
-        self.state = {"owner": self.owner, "last_update": self.state.get("last_update", -1)}
+        self.state = {key: self.state[key] for key in ("last_update", "unsent") if key in self.state}
         self.home()
 
     def accept_message(self, message):
         stage = self.state.get("stage")
-        if not stage:
-            self.home()
-            return
         value = message.get("text", "").strip()
+        has_file = any(key in message for key in ("photo", "video", "document"))
+        fresh = stage in IDLE
+        if fresh:
+            if not has_file and (not value or value.startswith("/") or GREETING.fullmatch(value)):
+                self.home()
+                return
+            # Sending the content is enough to start a post; only its caption mode is missing.
+            self.begin()
+            stage = "mode"
         data = self.state["data"]
         try:
-            has_file = any(key in message for key in ("photo", "video", "document"))
+            if stage == "mode" and (has_file or value):
+                if has_file:
+                    self.attach(message)
+                data["body"] = message.get("caption", "").strip() or value or data.get("body", "")
+                self.choose_mode()
+                return
+            if has_file and stage == "assets":
+                self.attach(message)
+                self.assets()
+                return
             if has_file and stage in ("content", "wait_media", "wait_cover"):
                 path = self.actions.download(message)
                 if stage == "wait_cover":
@@ -293,10 +401,7 @@ class Conversation:
                     data["cover_image"], data["cover_second"] = path, None
                     self.ready()
                     return
-                if len(data["media"]) >= 10:
-                    self.actions.discard({"media": [path]})
-                    raise ValueError("Ten files maximum")
-                data["media"].append(path)
+                self.keep(path)
                 if stage == "content" and not message.get("caption"):
                     self.emit(self.t("Now send your idea or exact caption as text.",
                                      "Ahora envía tu idea o el texto exacto."), [[(self.t("Cancel", "Cancelar"), "cancel")]])
@@ -308,7 +413,7 @@ class Conversation:
             if stage == "content" and value:
                 data["body"] = value
                 self.assets()
-            elif stage == "wait_time" and value:
+            elif stage in ("time", "wait_time") and value:
                 data["post_at"] = self.actions.time_value(value)
                 self.ready()
             elif stage == "wait_frame" and value:
@@ -326,9 +431,12 @@ class Conversation:
             else:
                 self.emit(self.t("Use the current buttons or /new.", "Usa los botones actuales o /new."),
                           [[(self.t("New post", "Nueva publicación"), "new")]])
+        except TelegramError:
+            raise
         except Exception:
+            time_help = ("I need a date and time at least five minutes ahead, like “tomorrow 7:15 pm” or 2026-12-15 19:30. Your plan is kept.", "Necesito una fecha y hora al menos cinco minutos después de ahora, como «mañana a las 19:15» o 2026-12-15 19:30. Se conserva tu plan.")
             prompts = {
-                "wait_time": ("Use YYYY-MM-DD HH:MM, at least five minutes ahead, for example 2026-12-15 19:30. Your plan is kept.", "Usa AAAA-MM-DD HH:MM, al menos cinco minutos después de ahora; por ejemplo 2026-12-15 19:30. Se conserva tu plan."),
+                "time": time_help, "wait_time": time_help,
                 "wait_frame": ("Use a video second such as 12.5. Your plan is kept.", "Escribe un segundo del video, como 12,5. Se conserva tu plan."),
                 "wait_cover": ("Send an image as the cover. Your selected video is kept.", "Envía una imagen para la portada. Se conserva el video elegido."),
                 "wait_tag": ("Use one hashtag without spaces, or - to omit it. Your plan is kept.", "Usa una etiqueta sin espacios o - para omitirla. Se conserva tu plan.")}
@@ -336,6 +444,19 @@ class Conversation:
                 "That step could not finish. Your current plan is kept. Photos/videos must be at most 20 MB; use the desktop app for larger files. Check local services and try again.",
                 "No se pudo completar ese paso. Se conserva tu plan actual. Las fotos y videos deben pesar como máximo 20 MB; usa la app de escritorio para archivos más grandes. Revisa los servicios locales e intenta de nuevo.")
             self.send("sendMessage", chat_id=self.owner, text=note)
+            if fresh and not data["media"] and not data.get("body"):
+                self.state.pop("stage", None)  # nothing was received, so there is no plan to resume
+                self.persist()
+
+    def attach(self, message):
+        self.keep(self.actions.download(message))
+
+    def keep(self, path):
+        media = self.state["data"]["media"]
+        if len(media) >= 10:
+            self.actions.discard({"media": [path]})
+            raise ValueError("Ten files maximum")
+        media.append(path)
 
     def accept_button(self, action):
         stage = self.state.get("stage")
@@ -363,6 +484,8 @@ class Conversation:
             self.cancel()
         elif action in ("mode_idea", "mode_exact") and stage == "mode":
             data["mode"] = action.removeprefix("mode_")
+            if data.get("body"):
+                return self.assets()
             self.state["stage"] = "content"
             self.emit(self.t("Send your idea or finished caption. You can attach a photo/video with it.",
                              "Envía tu idea o el texto terminado. Puedes adjuntar una foto o un video."),
@@ -408,8 +531,7 @@ class Conversation:
         elif action.startswith("time_") and stage == "time":
             if action == "time_custom":
                 self.state["stage"] = "wait_time"
-                self.emit(self.t("Send YYYY-MM-DD HH:MM in your configured local timezone.",
-                                 "Envía AAAA-MM-DD HH:MM en tu zona horaria configurada."),
+                self.emit(self.t(*TIME_PROMPT),
                           [[(self.t("Cancel", "Cancelar"), "cancel")]])
             else:
                 data["post_at"] = self.actions.time_value(action.removeprefix("time_"))
@@ -425,6 +547,17 @@ class Conversation:
                 "tag": self.t("Send a hashtag, or - to omit it.", "Envía una etiqueta o - para omitirla.")
             }
             self.emit(prompts[action], [[(self.t("Cancel", "Cancelar"), "cancel")]])
+        elif action == "place" and stage == "ready" and self.places():
+            self.choose_place()
+        elif action.startswith("place_") and stage == "place":
+            value = action.removeprefix("place_")
+            if value == "none":
+                data.update(place="", location_id="", threads_location_id="")
+            elif value.isdecimal() and int(value) < len(self.places()):
+                place = self.places()[int(value)]
+                data.update(place=place["key"], location_id=place["id"],
+                            threads_location_id=place["threads_id"] if self.state["options"].get("threads_location_enabled") else "")
+            self.ready()
         elif action == "delivery" and stage in ("ready", "review"):
             self.destinations()
         elif action == "bake" and stage == "ready":
@@ -472,11 +605,7 @@ class Conversation:
             self.state["receipt"] = receipt
             self.state["stage"] = "done"
             self.actions.discard(data)
-            rows = [[(self.t("New post", "Nueva publicación"), "new")]]
-            if receipt.get("whatsapp_pending_id") and not receipt.get("whatsapp_scheduled"):
-                rows.insert(0, [(self.t("Review WhatsApp approval…", "Revisar aprobación de WhatsApp…"), "status_approval")])
-            self.emit(self.t("Plan submitted. Review the Postiz calendar for the social entries.",
-                             "Plan enviado. Revisa los elementos de redes en el calendario de Postiz."), rows)
+            self.receipt()
         elif action == "status_approval" and stage == "done":
             self.state["stage"] = "confirm_status"
             self.emit(self.t("Send this WhatsApp Status to the configured audience at its scheduled time?",

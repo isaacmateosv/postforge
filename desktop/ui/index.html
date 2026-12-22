@@ -13,6 +13,7 @@
   <script src="completion-timer.js" defer></script>
   <script src="app.js" defer></script>
   <script src="engine.js" defer></script>
+  <script src="places.js" defer></script>
 </head>
 <body>
 <header>
@@ -115,6 +116,11 @@
         </select>
       </label>
     </div>
+    <div id="location-row" class="location-row">
+      <label for="location-id" data-en="Location" data-es="Ubicación"></label>
+      <div class="location-pick"><select id="location-id" aria-describedby="location-hint"></select><button id="places-open" type="button" data-en="Places…" data-es="Lugares…"></button></div>
+      <small id="location-hint"></small>
+    </div>
     <div class="form-grid" id="network-options">
       <label id="youtube-options"><span data-en="YouTube format" data-es="Formato de YouTube"></span><select id="youtube-mode"><option value="auto" data-en="Automatic · vertical Shorts / horizontal video" data-es="Automático · vertical Short / horizontal video"></option><option value="shorts" data-en="Shorts · trim to 2:59 if longer" data-es="Shorts · recorta a 2:59 si dura más"></option><option value="regular" data-en="Regular video · no trim" data-es="Video normal · sin recortar"></option></select><small id="youtube-route-hint"></small></label>
       <label id="wa-text-options"><span data-en="WhatsApp text Status background" data-es="Fondo del Estado de texto de WhatsApp"></span><input id="wa-background" type="color" value="#128C7E"><small data-en="Applies to text-only Status, after approval." data-es="Se aplica a los Estados solo de texto, después de aprobarlos."></small></label>
@@ -123,8 +129,6 @@
       <summary data-en="Caption and cover options" data-es="Opciones del texto y la portada"></summary>
       <div class="form-grid">
         <label><span data-en="Business hashtag · optional" data-es="Etiqueta del negocio · opcional"></span><input id="final-tag" type="text"><small data-en="Added after the other relevant hashtags." data-es="Se añade después de las otras etiquetas del tema."></small></label>
-        <label><span data-en="Location · Facebook Page ID · optional" data-es="Ubicación · ID de página de Facebook · opcional"></span><input id="location-id" type="text" inputmode="numeric" maxlength="25" autocomplete="off"><small data-en="Tags Instagram posts and reels, and Facebook photo and text posts. Leave blank for no location." data-es="Etiqueta publicaciones y reels de Instagram, y publicaciones de Facebook con fotos o texto. Déjalo vacío para no añadir ubicación."></small></label>
-        <label id="threads-location-row" hidden><span data-en="Threads location ID · optional" data-es="ID de ubicación de Threads · opcional"></span><input id="threads-location-id" type="text" inputmode="numeric" maxlength="25" autocomplete="off"><small data-en="Threads uses its own location IDs. Leave blank for no location." data-es="Threads usa sus propios ID de ubicación. Déjalo vacío para no añadir ubicación."></small></label>
         <div id="cover-options">
           <label for="cover-second" data-en="Cover frame · seconds" data-es="Fotograma de portada · segundos"></label>
           <input id="cover-second" type="number" min="0" step=".1" placeholder="12.5">
@@ -220,7 +224,7 @@
 <div class="settings-section"><h3 data-en="App & data" data-es="App y datos"></h3>
 <div class="settings-row"><div><strong data-en="Updates" data-es="Actualizaciones"></strong><small data-en="Check the app and local services" data-es="Revisa la app y los servicios locales"></small></div><button id="updates-open" data-en="Check for updates" data-es="Buscar actualizaciones"></button></div>
 <div class="settings-row"><div><strong data-en="Backup & Move" data-es="Respaldo y traslado"></strong><small data-en="Export or restore an encrypted backup" data-es="Exporta o restaura un respaldo cifrado"></small></div><div class="actions"><button id="backup-open" data-en="Create backup" data-es="Crear respaldo"></button><button id="backup-import-open" data-en="Restore backup" data-es="Restaurar respaldo"></button></div></div>
-<div class="settings-row"><div><strong data-en="History & caption defaults" data-es="Historial y ajustes del texto"></strong><small data-en="30 days by default, optional business hashtag and advanced model settings" data-es="30 días por defecto, hashtag opcional y ajustes avanzados del modelo"></small></div><button id="preferences-open" data-en="Edit preferences" data-es="Editar preferencias"></button></div>
+<div class="settings-row"><div><strong data-en="Post defaults & history" data-es="Valores predeterminados e historial"></strong><small data-en="Location, business hashtag, days of history and the local caption model" data-es="Ubicación, hashtag del negocio, días de historial y modelo local para textos"></small></div><button id="preferences-open" data-en="Edit preferences" data-es="Editar preferencias"></button></div>
 <div class="settings-row"><div><strong data-en="Drafts & queue" data-es="Borradores y cola"></strong><small data-en="Review unpublished items before removing them" data-es="Revisa los elementos pendientes antes de eliminarlos"></small></div><button id="cleanup"></button></div>
 </div>
 <details><summary data-en="Advanced · installation folder" data-es="Avanzado · carpeta de instalación"></summary><p data-en="Locate an existing PostForge installation folder only. To open a .pfbackup file, use Restore backup above. Services, credentials and media must belong to the same installation." data-es="Localiza únicamente una carpeta de instalación existente de PostForge. Para abrir un archivo .pfbackup, usa Restaurar respaldo arriba. Los servicios, las credenciales y los archivos deben pertenecer a la misma instalación."></p><button id="workspace"></button><p id="storage-location" class="hint"></p></details>
@@ -256,15 +260,34 @@
 <div class="actions between dialog-footer"><span></span><span class="actions wrap"><button id="engine-close" data-en="Close" data-es="Cerrar"></button><button id="engine-apply" class="primary" data-en="Switch engine" data-es="Cambiar motor"></button></span></div>
 </dialog>
 <dialog hidden role="dialog" id="preferences-dialog" aria-labelledby="preferences-title">
-<h2 id="preferences-title" data-en="History & caption defaults" data-es="Historial y ajustes del texto"></h2>
+<h2 id="preferences-title" data-en="Post defaults & history" data-es="Valores predeterminados e historial"></h2>
 <p data-en="Defaults apply to new plans. Existing reviews and queued posts keep their saved text and audience." data-es="Los valores predeterminados se aplican a planes nuevos. Las revisiones y publicaciones en cola conservan su texto y audiencia guardados."></p>
 <div class="settings-field"><label for="preference-days" data-en="Keep saved history · days" data-es="Conservar historial · días"></label><input id="preference-days" type="number" min="1" max="3650" step="1" value="30"><small data-en="Default: 30 days. Saving changes the next automatic cleanup; it does not delete anything now. Media still referenced by saved posts or pending work is retained." data-es="Por defecto: 30 días. Al guardar, cambias la próxima limpieza automática; no se elimina nada ahora. Se conservan los archivos que aún usan publicaciones guardadas o tareas pendientes."></small></div>
 <div class="settings-field"><label for="preference-tag" data-en="Default business hashtag · optional" data-es="Hashtag predeterminado del negocio · opcional"></label><input id="preference-tag" placeholder="#YourBusiness" maxlength="61"><small data-en="Leave empty to omit it. Generated hashtags remain alongside this final tag." data-es="Déjalo vacío para omitirlo. Los hashtags generados se conservan junto a esta etiqueta final."></small></div>
-<div class="settings-field"><label for="preference-location" data-en="Default location · Facebook Page ID · optional" data-es="Ubicación predeterminada · ID de página de Facebook · opcional"></label><input id="preference-location" inputmode="numeric" maxlength="25" autocomplete="off"><small data-en="The Page must show an address; your own business Page works. Used on Instagram posts and reels, and Facebook photo and text posts. YouTube and TikTok do not accept a location from this app." data-es="La página debe mostrar una dirección; sirve la de tu propio negocio. Se usa en publicaciones y reels de Instagram, y en publicaciones de Facebook con fotos o texto. YouTube y TikTok no aceptan una ubicación desde esta app."></small></div>
-<div class="settings-field" id="preference-threads-row" hidden><label for="preference-threads-location" data-en="Default Threads location ID · optional" data-es="ID de ubicación predeterminado de Threads · opcional"></label><input id="preference-threads-location" inputmode="numeric" maxlength="25" autocomplete="off"></div>
+<div class="settings-field"><label for="preference-location" data-en="Default location" data-es="Ubicación predeterminada"></label><div class="location-pick"><select id="preference-location"></select><button id="preference-places" type="button" data-en="Manage places…" data-es="Administrar lugares…"></button></div><small data-en="New posts start with this place; you can change it on each post." data-es="Las publicaciones nuevas empiezan con este lugar; puedes cambiarlo en cada una."></small></div>
 <details class="access-guide"><summary data-en="Advanced · local caption model" data-es="Avanzado · modelo local para textos"></summary><div class="settings-field"><label for="preference-model" data-en="Installed Ollama model" data-es="Modelo instalado en Ollama"></label><input id="preference-model" list="preference-models" autocomplete="off" spellcheck="false"><datalist id="preference-models"></datalist><small data-en="Use a model already installed on this machine. This does not download models or enable a cloud AI provider. Exact words work without a model." data-es="Usa un modelo que ya esté instalado en este equipo. Esto no descarga modelos ni activa proveedores de IA en la nube. Conservar tus palabras funciona sin un modelo."></small></div><p id="preference-model-state" class="hint"></p></details>
 <p id="preferences-feedback" role="status" aria-live="polite"></p>
 <div class="actions between dialog-footer"><span class="actions wrap"></span><span class="actions wrap"><button id="preferences-close" data-en="Done" data-es="Listo"></button><button id="preferences-save" class="primary" data-en="Save defaults" data-es="Guardar valores predeterminados"></button></span></div>
+</dialog>
+<dialog hidden role="dialog" id="places-dialog" aria-labelledby="places-title">
+<h2 id="places-title" data-en="Places" data-es="Lugares"></h2>
+<p id="places-intro" data-en="Save the places you post from, then pick them by name." data-es="Guarda los lugares desde los que publicas y elígelos por su nombre."></p>
+<p id="places-feedback" role="status" aria-live="polite"></p>
+<div id="places-view">
+<div id="places-near-row" class="actions wrap" hidden><button id="places-near" data-en="Which one am I near?" data-es="¿Cuál tengo cerca?"></button><small data-en="Uses this computer's position. It only sorts the list." data-es="Usa la posición de este computador. Solo ordena la lista."></small></div>
+<ul id="places-list" class="place-list"></ul>
+<div id="places-pages-box" hidden><h3 data-en="Your Facebook Pages" data-es="Tus páginas de Facebook"></h3><ul id="places-pages" class="place-list"></ul></div>
+</div>
+<form id="place-form" class="place-form" hidden>
+<h3 id="place-form-title"></h3>
+<div class="settings-field"><label for="place-name" data-en="Name" data-es="Nombre"></label><input id="place-name" maxlength="80" autocomplete="off"></div>
+<div class="settings-field"><label for="place-id" data-en="Facebook Page ID" data-es="ID de la página de Facebook"></label><input id="place-id" inputmode="numeric" maxlength="25" autocomplete="off"><small data-en="On the place's Facebook Page: About → Page transparency → Page ID. The number in the page's link can be a different one. The Page must show an address, or Instagram refuses the post." data-es="En la página de Facebook del lugar: Información → Transparencia de la página → Identificador. El número del enlace puede ser otro. La página debe mostrar una dirección; si no, Instagram rechaza la publicación."></small></div>
+<div class="settings-field" id="place-threads-row" hidden><label for="place-threads-id" data-en="Threads location ID · optional" data-es="ID de ubicación de Threads · opcional"></label><input id="place-threads-id" inputmode="numeric" maxlength="25" autocomplete="off"><small data-en="Threads uses its own IDs." data-es="Threads usa sus propios ID."></small></div>
+<div class="settings-field"><label for="place-address" data-en="Address · optional" data-es="Dirección · opcional"></label><input id="place-address" maxlength="160" autocomplete="off"></div>
+<div class="settings-field" id="place-position-row" hidden><button id="place-here" type="button" data-en="I'm there now · save this position" data-es="Estoy ahí ahora · guardar esta posición"></button><small id="place-position"></small></div>
+<div class="actions wrap end"><button id="place-cancel" type="button" data-en="Cancel" data-es="Cancelar"></button><button id="place-save" class="primary" type="submit" data-en="Save place" data-es="Guardar lugar"></button></div>
+</form>
+<div id="places-footer" class="actions between dialog-footer"><button id="place-add" data-en="Add another place" data-es="Añadir otro lugar"></button><button id="places-close" data-en="Done" data-es="Listo"></button></div>
 </dialog>
 <dialog hidden role="dialog" id="whatsapp-settings" aria-labelledby="whatsapp-title">
 <h2 id="whatsapp-title" data-en="Connect WhatsApp" data-es="Conecta WhatsApp"></h2>

@@ -7,6 +7,7 @@ import re
 import time
 import urllib.error
 import urllib.request
+from http.client import HTTPException
 from pathlib import Path
 
 from postforge_v2 import OPENER, services
@@ -35,7 +36,7 @@ def telegram(token, method, **payload):
             except (ValueError, AttributeError):
                 delay = 0
         raise TelegramError(delay if isinstance(delay, int) else 0) from None
-    except (OSError, ValueError, KeyError, AttributeError):
+    except (OSError, HTTPException, ValueError, KeyError, AttributeError):
         pass
     # urllib errors can contain the URL, including the bot token.
     raise TelegramError() from None
@@ -131,7 +132,10 @@ def run():
             if any(type(state[key]) is not int or state[key] < 0 for key in ("offset", "heartbeat")):
                 raise ValueError
         except (OSError, ValueError, TypeError):
-            raise SystemExit("Telegram state is unreadable. Repair the state file before restarting.") from None
+            # Starting over is safe: Telegram resends only what was never confirmed, and the
+            # conversation keeps its own record of what it already acted on.
+            print("Telegram state was unreadable and starts over.", flush=True)
+            state = {"offset": 0, "heartbeat": 0}
     bot_id = token.split(":", 1)[0]
     if state.get("bot_id", bot_id) != bot_id:
         state = {"offset": 0, "heartbeat": 0}
@@ -140,6 +144,7 @@ def run():
     state.update(bot_id=bot_id, owner_id=owner)
     save_state(state)
     delay = 1
+    heartbeat = {"minutes": minutes}
     stop_file = os.environ.get("POSTFORGE_STOP_FILE")
 
     def stopping():
@@ -149,9 +154,15 @@ def run():
         try:
             now = int(time.time())
             if actions:
-                actions.tick()
-            if actions:
-                minutes = actions.heartbeat_minutes()
+                # A local problem must not end the agent: approved Statuses and the chat depend on it.
+                for step in (actions.tick, lambda: heartbeat.update(minutes=actions.heartbeat_minutes())):
+                    try:
+                        step()
+                    except TelegramError:
+                        raise
+                    except Exception as exc:
+                        print(f"Local task skipped ({type(exc).__name__}); trying again on the next pass.", flush=True)
+                minutes = heartbeat["minutes"]
             before_heartbeat = (state.get("heartbeat_minutes"), state["heartbeat"])
             if heartbeat_due(state, minutes, now):
                 send_status(call, owner, es, heartbeat=True)
@@ -160,9 +171,18 @@ def run():
                 save_state(state)
             updates = call("getUpdates", offset=state["offset"], timeout=25, limit=25,
                            allowed_updates=["message", "callback_query"])
-            for update in updates:
+            for index, update in enumerate(updates):
                 if conversation:
-                    conversation.handle(update)
+                    # An album arrives as one update per file; answer once, after its last file.
+                    album = (update.get("message") or {}).get("media_group_id")
+                    following = updates[index + 1] if index + 1 < len(updates) else {}
+                    more = bool(album) and (following.get("message") or {}).get("media_group_id") == album
+                    try:
+                        conversation.handle(update, more=more)
+                    except TelegramError:
+                        raise  # not delivered: the same update is answered again after the wait
+                    except Exception as exc:
+                        print(f"Telegram message skipped ({type(exc).__name__}).", flush=True)
                 else:
                     handle(call, update, owner, es)
                 state["offset"] = update["update_id"] + 1
@@ -171,8 +191,17 @@ def run():
         except TelegramError as exc:
             wait = max(delay, min(exc.retry_after, 900))
             print(f"Telegram is unavailable; retrying in {wait}s.", flush=True)
-            for _ in range(wait):
+            for second in range(wait):
                 if stopping():
                     return
+                if actions and second % 15 == 14:  # Statuses don't depend on Telegram being up
+                    try:
+                        actions.tick()
+                    except Exception as error:
+                        print(f"Local task skipped ({type(error).__name__}).", flush=True)
                 time.sleep(1)
+            delay = min(delay * 2, 60)
+        except Exception as exc:
+            print(f"Agent pass failed ({type(exc).__name__}); retrying in {delay}s.", flush=True)
+            time.sleep(delay)
             delay = min(delay * 2, 60)

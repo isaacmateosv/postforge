@@ -31,13 +31,13 @@ Sin archivos, puedes preparar publicaciones de Facebook, Threads y Estados de Wh
 
 ## 2 · Elige los destinos
 
-Selecciona las cuentas conectadas, la fecha y hora local y los formatos. **Pronto · +10 min** coloca una hora cercana en el futuro. La opción de publicaciones e historias incluye ambos formatos donde se admiten; una historia larga puede generar varios segmentos, sin que sean publicaciones duplicadas.
+Selecciona las cuentas conectadas, la fecha y hora local y los formatos. La hora sugerida es dentro de 10 minutos; **Pronto · +10 min** vuelve a ella. La opción de publicaciones e historias incluye ambos formatos donde se admiten; una historia larga puede generar varios segmentos, sin que sean publicaciones duplicadas.
 
 Abre **Opciones de texto y portada** para elegir una imagen o un segundo del video. La vista previa y la confirmación verde indican que la selección está lista; el plan muestra qué destinos pueden usarla. Si omites una portada compatible, PostForge pregunta si deseas continuar. Si cambias los archivos o la portada después, debes preparar otra revisión.
 
 El hashtag opcional del negocio empieza vacío en una instalación nueva. Se coloca después de las etiquetas temáticas generadas. Guarda uno predeterminado en **Ajustes → Editar preferencias** o cámbialo solo para este plan.
 
-**Ubicación** etiqueta un lugar en publicaciones y reels de Instagram, y en publicaciones de Facebook con fotos o texto. Ingresa el ID numérico de una página de Facebook que muestre una dirección, guarda uno predeterminado en **Ajustes → Editar preferencias** o déjalo vacío. Las historias, los videos de Facebook, YouTube, TikTok y los Estados de WhatsApp no la admiten.
+**Ubicación** etiqueta un lugar en publicaciones y reels de Instagram, y en publicaciones de Facebook con fotos o texto. Elígela por su nombre en el paso Destinos, o elige **Sin ubicación**. **Lugares…** añade tus propias páginas de Facebook con un clic, o cualquier otro lugar con el ID de su página de Facebook; en un Mac, **¿Cuál tengo cerca?** los ordena por distancia. Define con cuál empiezan las publicaciones nuevas en **Ajustes → Editar preferencias**. Las historias, los videos de Facebook, YouTube, TikTok y los Estados de WhatsApp no la admiten.
 
 En YouTube, Automático usa videos verticales o cuadrados para Shorts y horizontales para videos normales. Un Short largo recibe una copia independiente de **2:59**; los otros destinos mantienen su propio archivo. Un video vertical corto sigue siendo Short aunque lo llames video normal. Usa la proporción adecuada; PostForge no recorta automáticamente un video horizontal.
 
@@ -125,6 +125,9 @@ El dominio temporal de TryCloudflare puede cambiar al reiniciar el conector, y C
 3. Lee el resultado, vuelve a ingresar la contraseña y confirma que el equipo anterior esté detenido. Reemplazar datos existentes exige otra confirmación y crea un respaldo de recuperación.
 4. Después de restaurar, los servicios y Telegram siguen en pausa. Revisa la URL pública, el gateway, las sesiones y la zona horaria; luego inicia los servicios y activa Telegram expresamente.
 5. La sesión de WhatsApp nunca viaja en un respaldo, así que vincula el teléfono otra vez con QR. Los respaldos guardan los contactos de la audiencia "todos los contactos" del Estado: al vincular el mismo teléfono, vuelven.
+6. Las publicaciones programadas continúan en el computador nuevo, hasta una hora tarde la primera vez. Las que ya pasaron de hora quedan como borradores para que no salgan dos veces; revisa si el computador anterior las envió. Los Estados de WhatsApp sin enviar esperan tu aprobación.
+
+**Para un computador que queda encendido:** haz que Docker y PostForge se abran al iniciar sesión y desactiva la suspensión. PostForge reinicia sus agentes mientras está abierto.
 
 El cifrado de respaldos viene incluido en la app; no hace falta instalar OpenSSL aparte. Los respaldos siguen en el formato estándar de OpenSSL.
 
@@ -136,7 +139,7 @@ La app busca actualizaciones al iniciar y cada seis horas. La bandeja indica si 
 
 **Administrar servicios** detiene solo esta instalación si no hay publicaciones programadas o Estados aprobados pendientes. Pausa el ingreso por WhatsApp y conserva Docker, Ollama y otros proyectos. Inicia los servicios antes de publicar otra vez. El receptor ligero de Telegram puede seguir activo mientras el equipo esté despierto. Los controles automáticos de reposo y encendido de Swift no forman parte del cliente Rust. Mantén el equipo despierto para las entregas programadas.
 
-**Historial y ajustes del texto** usa 30 días por defecto. Los archivos temporales de WhatsApp sin uso se limpian automáticamente; los archivos referenciados y las publicaciones guardadas en Postiz se protegen. Cambiar el plazo no elimina nada de inmediato ni reinicia los identificadores de aprobación. No esperes que ese ajuste borre todos los videos históricos de Postiz. La guía técnica explica la limpieza más amplia.
+**Valores predeterminados e historial** conserva 30 días de historial por defecto. Los archivos temporales de WhatsApp sin uso se limpian automáticamente; los archivos referenciados y las publicaciones guardadas en Postiz se protegen. Cambiar el plazo no elimina nada de inmediato ni reinicia los identificadores de aprobación. No esperes que ese ajuste borre todos los videos históricos de Postiz. La guía técnica explica la limpieza más amplia.
 
 **Eliminar publicaciones** muestra los borradores, fallos y elementos en cola antes de confirmar. No borra contenido que ya se publicó en las redes. Un envío que empezó podría terminar. Revisa el historial de cada plataforma antes de reintentar un lote.
 

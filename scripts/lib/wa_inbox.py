@@ -46,8 +46,11 @@ EVO = "http://localhost:8080"
 STATE_FILE = os.path.join(pmlib.RUN_DIR, "wa-inbox.json")
 LOCK_FILE = os.path.join(pmlib.RUN_DIR, "wa-inbox.lock")
 CONFIRM_DIR = os.path.join(pmlib.RUN_DIR, "wa-confirmations")
+NUMBER_FILE = os.path.join(pmlib.RUN_DIR, "wa-plan-number")
 REPLY_MARK = "🤖 PostForge"  # its own replies start with this, so it never acts on them
 MEDIA_WINDOW = 10 * 60  # seconds a photo or video waits for its instruction
+LATE_WINDOW = 2 * 3600  # a message can reach this computer late, after WhatsApp reconnects
+ATTEMPTS = 3  # passes a request gets when something local fails
 SETTLE = 5  # seconds to wait for the rest of an album before acting
 POLL_SECONDS = 15
 STREAM_VIDEO_LIMIT = 256 * 1024 * 1024
@@ -59,7 +62,7 @@ POST_VERB = re.compile(r"\b(publica\w*|public\w*|sub[ei]\w*|programa\w*|postea\w
                        re.IGNORECASE)
 APPROVE_WHATSAPP = re.compile(r"^(?:aprobar|aprueba|approve)\s+(?:whatsapp|wa)(?:\s+([a-f0-9]{12}))?$",
                               re.IGNORECASE)
-APPROVE_PLAN = re.compile(r"^(?:aprobar|aprueba|approve)\s+(?:plan|publicaci[oó]n|post)(?:\s+([a-f0-9]{12}|\d+|latest|último))?$",
+APPROVE_PLAN = re.compile(r"^(?:aprobar|aprueba|approve)(?:\s+(?:plan|publicaci[oó]n|post)(?:\s+([a-f0-9]{12}|\d+|latest|último))?)?$",
                           re.IGNORECASE)
 IMPROVE_PLAN = re.compile(r"^(?:mejora|improve)\s+plan\s+([a-f0-9]{12}|\d+)$", re.IGNORECASE)
 TAG_PLAN = re.compile(r"^(?:etiqueta|tag)\s+plan\s+([a-f0-9]{12}|\d+)\s+(#?\w{1,60})$", re.IGNORECASE)
@@ -230,6 +233,29 @@ def clean_caption(raw_text):
     return html.unescape(text).strip()
 
 
+def next_plan_number():
+    """A number that keeps meaning the same plan. It never depends on what else is waiting."""
+    try:
+        with open(NUMBER_FILE, encoding="utf-8") as fh:
+            last = int(fh.read())
+    except (OSError, ValueError):
+        last = 0
+    number = last % 999 + 1
+    os.makedirs(pmlib.RUN_DIR, exist_ok=True)
+    with open(NUMBER_FILE + ".tmp", "w", encoding="utf-8") as fh:
+        fh.write(str(number))
+    os.replace(NUMBER_FILE + ".tmp", NUMBER_FILE)
+    return number
+
+
+def confirmation_paths():
+    """Plans waiting for approval, newest first."""
+    if not os.path.isdir(CONFIRM_DIR):
+        return []
+    return sorted((os.path.join(CONFIRM_DIR, name) for name in os.listdir(CONFIRM_DIR) if name.endswith(".json")),
+                  key=os.path.getmtime, reverse=True)
+
+
 def save_confirmation(instruction, media_paths, heard, result, lang):
     request_id = os.urandom(6).hex()
     folder = os.path.join(CONFIRM_DIR, request_id)
@@ -243,7 +269,7 @@ def save_confirmation(instruction, media_paths, heard, result, lang):
             shutil.move(path, target)
             staged.append(target)
         with open(temporary, "w", encoding="utf-8") as fh:
-            json.dump({"id": request_id, "instruction": instruction, "media": staged,
+            json.dump({"id": request_id, "number": next_plan_number(), "instruction": instruction, "media": staged,
                        "heard": heard, "lang": lang, "result": result}, fh, ensure_ascii=False, indent=1)
         os.replace(temporary, record)
     except OSError:
@@ -255,13 +281,7 @@ def save_confirmation(instruction, media_paths, heard, result, lang):
 
 
 def load_confirmation(request_id=None):
-    paths = []
-    if request_id:
-        paths = [os.path.join(CONFIRM_DIR, request_id + ".json")]
-    elif os.path.isdir(CONFIRM_DIR):
-        paths = sorted(os.path.join(CONFIRM_DIR, name) for name in os.listdir(CONFIRM_DIR)
-                       if name.endswith(".json"))
-    for path in reversed(paths):
+    for path in [os.path.join(CONFIRM_DIR, request_id + ".json")] if request_id else confirmation_paths():
         try:
             with open(path, encoding="utf-8") as fh:
                 return path, json.load(fh)
@@ -271,34 +291,37 @@ def load_confirmation(request_id=None):
 
 
 def confirmation_ref(request_id):
-    """Return a short, newest-first number for a confirmation."""
-    paths = sorted((os.path.join(CONFIRM_DIR, name) for name in os.listdir(CONFIRM_DIR)
-                    if name.endswith(".json")),
-                   key=lambda path: os.path.getmtime(path), reverse=True) if os.path.isdir(CONFIRM_DIR) else []
-    for index, path in enumerate(paths, 1):
-        if os.path.splitext(os.path.basename(path))[0] == request_id:
-            return str(index)
-    return request_id
+    """The short number shown for a plan, or its ID when it has none."""
+    record = load_confirmation(request_id)[1] or {}
+    return str(record.get("number") or request_id)
 
 
 def resolve_confirmation_ref(reference):
-    """Resolve an internal ID, newest-first number, or latest alias."""
+    """Resolve an internal ID, a plan's number, or the latest alias."""
     if not reference or reference.lower() in ("latest", "último"):
         return load_confirmation()
     if re.fullmatch(r"[a-f0-9]{12}", reference, re.IGNORECASE):
-        return load_confirmation(reference)
-    if reference.isdigit() and os.path.isdir(CONFIRM_DIR):
-        paths = sorted((os.path.join(CONFIRM_DIR, name) for name in os.listdir(CONFIRM_DIR)
-                        if name.endswith(".json")),
-                       key=lambda path: os.path.getmtime(path), reverse=True)
-        index = int(reference) - 1
-        if 0 <= index < len(paths):
-            try:
-                with open(paths[index], encoding="utf-8") as fh:
-                    return paths[index], json.load(fh)
-            except (OSError, ValueError):
-                return None, None
+        return load_confirmation(reference.lower())
+    for path in confirmation_paths() if reference.isdigit() else []:
+        found, record = load_confirmation(os.path.splitext(os.path.basename(path))[0])
+        if record and record.get("number") == int(reference):
+            return found, record
     return None, None
+
+
+def which_plan(reference, verb):
+    """Without a number and with several plans waiting, ask instead of guessing. None when it is clear."""
+    waiting = [] if reference else [load_confirmation(os.path.splitext(os.path.basename(path))[0])[1] for path in confirmation_paths()]
+    waiting = [record for record in waiting if record]
+    if len(waiting) < 2:
+        return None
+    es = ui_language() == "Spanish"
+    lines = [REPLY_MARK, "Hay varios planes pendientes. ¿Cuál?" if es else "Several plans are waiting. Which one?"]
+    for record in waiting[:6]:
+        ref = record.get("number") or record["id"]
+        words = clean_caption((record.get("result") or {}).get("caption") or record.get("instruction") or "").split()
+        lines.append("· `%s plan %s`: %s" % (verb, ref, " ".join(words[:8])))
+    return "\n".join(lines)
 
 
 def change_plan_tag(path, confirmation, value, env, dry_run=False):
@@ -459,12 +482,24 @@ def reply(env, instance, number, own_number, text, state, dry_run, timeout=120):
     if dry_run:
         log("would reply:\n" + text)
         return
-    status, data = evo_call(env, "POST", "/message/sendText/" + instance, {"number": number, "text": text}, timeout=timeout)
-    if status >= 400:
-        raise PMError("Reply failed (HTTP %s)" % status)
+    for attempt in range(3):
+        problem = None
+        try:
+            status, data = evo_call(env, "POST", "/message/sendText/" + instance, {"number": number, "text": text}, timeout=timeout)
+            if status < 400:
+                break
+            problem = PMError("Reply failed (HTTP %s)" % status)
+        except PMError as exc:
+            problem = exc
+        if attempt < 2:
+            time.sleep(2)
+    if problem:
+        raise problem
     sent_id = ((data or {}).get("key") or {}).get("id") if isinstance(data, dict) else None
     if sent_id:
         state["sent"] = (state.get("sent", []) + [sent_id])[-200:]
+        if "since" in state:
+            save_state(state)  # remembered at once, so an interrupted pass never reads its own reply
 
 
 def button_menu(env, instance, own, state, choices, title, description, reference=None, dry_run=False):
@@ -658,9 +693,15 @@ def act(env, ident, row, instruction, media_rows, folder, state, dry_run, heard=
         return True
     plan_approval = APPROVE_PLAN.fullmatch(normalized_instruction)
     if plan_approval:
+        question = which_plan(plan_approval.group(1), "aprobar" if ui_language() == "Spanish" else "approve")
+        if question:
+            reply(env, name, number, number, question, state, dry_run)
+            return True
         confirmation_path, confirmation = resolve_confirmation_ref(plan_approval.group(1))
         if not confirmation:
-            reply(env, name, number, number, "No hay una publicación pendiente de confirmación.", state, dry_run)
+            reply(env, name, number, number, REPLY_MARK + "\n" + (
+                "No encontré ese plan. Puede que ya se haya enviado o descartado." if ui_language() == "Spanish"
+                else "I couldn’t find that plan. It may have been sent or discarded already."), state, dry_run)
             return True
         try:
             saved_when = (confirmation.get("result") or {}).get("when_utc")
@@ -686,7 +727,19 @@ def act(env, ident, row, instruction, media_rows, folder, state, dry_run, heard=
                 p["reviewed_threads_caption"] = saved_result.get("threads_caption")
                 p["reviewed_youtube_title"] = saved_result.get("youtube_title")
             with pmlib.Job("draft", "WhatsApp approval: " + confirmation["instruction"][:50]):
-                result = plan_post.run(env, p, dry_run)
+                try:
+                    result = plan_post.run(env, p, dry_run)
+                except Exception as exc:
+                    if plan_post.nothing_created(exc):
+                        raise
+                    # Some of it may exist already: approving the same plan again would repeat it.
+                    remove_confirmation(confirmation_path)
+                    log("approval stopped halfway: %s: %s" % (type(exc).__name__, exc))
+                    raise PMError("El plan se guardó solo en parte. Revisa el calendario de Postiz antes de volver a enviarlo."
+                                  if ui_language() == "Spanish" else
+                                  "The plan was only partly saved. Check the Postiz calendar before sending it again.") from None
+            if not dry_run:
+                remove_confirmation(confirmation_path)
             caption = clean_caption(result.get("caption") or "")
             result["notes"] = [note for note in result["notes"] if note not in ("WhatsApp Status waits for approval", "El Estado de WhatsApp espera aprobación.")]
             if any(target.get("network") == "whatsapp" for target in result["targets"]):
@@ -699,7 +752,6 @@ def act(env, ident, row, instruction, media_rows, folder, state, dry_run, heard=
                 if pending_id:
                     whatsapp_pending.approve(pending_id)
                     whatsapp_pending.process(env)
-                remove_confirmation(confirmation_path)
             reply(env, name, number, number, text, state, dry_run)
             if caption:
                 reply(env, name, number, number, caption, state, dry_run)
@@ -710,6 +762,10 @@ def act(env, ident, row, instruction, media_rows, folder, state, dry_run, heard=
             return True
     rejection = REJECT_PLAN.fullmatch(normalized_instruction)
     if rejection:
+        question = which_plan(rejection.group(1), "rechazar" if ui_language() == "Spanish" else "reject")
+        if question:
+            reply(env, name, number, number, question, state, dry_run)
+            return True
         removed = reject_confirmation(rejection.group(1))
         text = ("✅ Plan rechazado." if ui_language() == "Spanish" else "✅ Plan rejected.") if removed else (
             "No hay un plan pendiente con esa referencia." if ui_language() == "Spanish"
@@ -735,11 +791,29 @@ def act(env, ident, row, instruction, media_rows, folder, state, dry_run, heard=
     except PMError as exc:
         text = hint(str(exc), lang, heard)
         log("could not plan: %s" % exc)
-    reply(env, name, number, number, text, state, dry_run)
-    if caption:
-        reply(env, name, number, number, caption, state, dry_run)
+    try:
+        reply(env, name, number, number, text, state, dry_run)
+        if caption:
+            reply(env, name, number, number, caption, state, dry_run)
+    except PMError:
+        if confirmation_id:  # never shown, so it must not wait for approval beside its retry
+            remove_confirmation(os.path.join(CONFIRM_DIR, confirmation_id + ".json"))
+        raise
     if confirmation_id:plan_buttons(env,name,number,state,confirmation_id,dry_run)
     return True
+
+
+def is_command(text):
+    """Commands act on something that already exists, so each one runs at most once."""
+    value = approval_text(text)
+    return any(pattern.fullmatch(value) for pattern in (APPROVE_WHATSAPP, APPROVE_PLAN, REJECT_PLAN, TAG_PLAN, IMPROVE_PLAN))
+
+
+def tell(env, name, number, text, state, dry_run):
+    try:
+        reply(env, name, number, number, REPLY_MARK + "\n" + text, state, dry_run)
+    except PMError as exc:
+        log("could not reply: %s" % exc)
 
 
 def one_pass(env, state, dry_run):
@@ -747,11 +821,19 @@ def one_pass(env, state, dry_run):
     name, instance_id, number, jids = ident
     now_ts = time.time()
     whatsapp_pending.process(env, dry_run)
-    rows = messages_since(env, instance_id, jids, state["since"] - MEDIA_WINDOW)
+    rows = messages_since(env, instance_id, jids, max(state["since"] - LATE_WINDOW, state.get("floor", 0)))
     done = set(state.get("done", []))
     sent = set(state.get("sent", []))
+    held = set()  # part of a request that will be tried again
     fresh = [r for r in rows if r["id"] not in done and r["key"].get("id") not in sent]
     finished = []
+
+    def once(row):
+        """Record a command before running it: repeating an approval could approve something else."""
+        finished.append(row["id"])
+        if not dry_run:
+            state["done"] = (state.get("done", []) + [row["id"]])[-500:]
+            save_state(state)
     folder = tempfile.mkdtemp(prefix="intake-", dir=pmlib.whatsapp_scratch())
     try:
         for row in fresh:
@@ -759,11 +841,11 @@ def one_pass(env, state, dry_run):
                 continue  # wait a pass for the rest of an album
             control = wa_interactive.response(row.get('message'))
             if control:
+                once(row)
                 try:
                     button_action(env,ident,row,control,folder,state,dry_run)
                 except Exception:
-                    reply(env,name,number,number,REPLY_MARK+'\n'+('No se pudo completar la acción. Revisa el último plan y Postiz antes de reintentar.' if ui_language()=='Spanish' else 'The action could not finish. Review the latest plan and Postiz before retrying.'),state,dry_run)
-                finished.append(row['id'])
+                    tell(env,name,number,'No se pudo completar la acción. Revisa el último plan y Postiz antes de reintentar.' if ui_language()=='Spanish' else 'The action could not finish. Review the latest plan and Postiz before retrying.',state,dry_run)
                 continue
             text = text_of(row).strip()
             if text.startswith((REPLY_MARK, "🤖 Publish Machine")):
@@ -773,7 +855,7 @@ def one_pass(env, state, dry_run):
             if row["type"] == "audioMessage":
                 try:
                     heard = transcribe(env, download(env, name, row, folder))
-                except PMError as exc:
+                except Exception as exc:  # a damaged or slow note must not hold up the messages after it
                     log("voice note not transcribed: %s" % exc)
                 text = heard or ""
             elif row["type"] in MEDIA_TYPES and not text:
@@ -781,18 +863,34 @@ def one_pass(env, state, dry_run):
             elif row["type"] not in TEXT_TYPES + MEDIA_TYPES:
                 finished.append(row["id"])
                 continue
-            media = [m for m in fresh if m["type"] in MEDIA_TYPES and m["id"] not in finished
+            media = [m for m in fresh if m["type"] in MEDIA_TYPES and m["id"] not in finished and m["id"] not in held
                      and row["ts"] - MEDIA_WINDOW <= m["ts"] <= row["ts"] + SETTLE]
             if SETTINGS_COMMAND.fullmatch(approval_text(text)):
                 media = []  # Settings never consume files waiting for a posting request.
-            if text and act(env, ident, row, text, media, folder, state, dry_run, heard):
-                finished += [m["id"] for m in media]
+            command = is_command(text)
+            if command:
+                media = []
+                once(row)
+            try:
+                if text and act(env, ident, row, text, media, folder, state, dry_run, heard):
+                    finished += [m["id"] for m in media]
+            except Exception as exc:
+                log("message not completed: %s: %s" % (type(exc).__name__, exc))
+                tries = state.setdefault("tries", {})
+                tries[row["id"]] = tries.get(row["id"], 0) + 1
+                if not command and tries[row["id"]] < ATTEMPTS:
+                    held.update([row["id"]] + [m["id"] for m in media])
+                    continue  # the next pass tries again; the messages after it still get their turn
+                tries.pop(row["id"], None)
+                tell(env, name, number, ("No pude terminar ese pedido. Revisa la app de PostForge antes de repetirlo." if ui_language() == "Spanish"
+                                         else "I couldn’t finish that request. Check the PostForge app before sending it again."), state, dry_run)
             finished.append(row["id"])
-        finished += [r["id"] for r in fresh if r["type"] in MEDIA_TYPES and r["ts"] < now_ts - MEDIA_WINDOW]
+        finished += [r["id"] for r in fresh if r["type"] in MEDIA_TYPES and r["ts"] < now_ts - MEDIA_WINDOW and r["id"] not in held]
     finally:
         shutil.rmtree(folder, ignore_errors=True)
     if not dry_run:
-        state["done"] = (state.get("done", []) + [i for i in finished if i not in done])[-500:]
+        known = set(state.get("done", []))
+        state["done"] = (state.get("done", []) + [i for i in dict.fromkeys(finished) if i not in known])[-500:]
         state["since"] = max(state["since"], now_ts - SETTLE - 1)
         save_state(state)
 
@@ -802,7 +900,10 @@ def load_state():
         with open(STATE_FILE, encoding="utf-8") as fh:
             return json.load(fh)
     except (OSError, ValueError):
-        return {"since": time.time() - 60, "done": [], "sent": []}  # first run: from a minute ago
+        # First run: from a minute ago. Nothing older may run, not even within the late window: a newly
+        # linked phone brings its history, which can hold an approval meant for the previous computer.
+        since = time.time() - 60
+        return {"since": since, "floor": since, "done": [], "sent": []}
 
 
 def save_state(state):

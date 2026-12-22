@@ -10,6 +10,7 @@ use std::sync::Mutex;
 use tauri::{Manager, Emitter};
 mod tray_ui;
 mod media_ui;
+mod position;
 mod backup_crypt;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_clipboard_manager::ClipboardExt;
@@ -33,7 +34,7 @@ fn run_engine(project: PathBuf, operation: String, mut payload: Value) -> Result
     if !valid_workspace(&project) {
         return Err("Local installation not found. Open Settings → Advanced recovery. / No se encontró la instalación local. Abre Ajustes → Recuperación avanzada.".into());
     }
-    let allowed = ["services_status", "services_action", "services_progress", "preferences", "preferences_save", "requirements", "network_status", "network_apply", "options", "connections", "media_inspect", "media_frame", "updates", "update_download", "backup_start", "backup_status", "backup_recent", "whatsapp_receipts", "whatsapp_audience", "whatsapp_audience_save", "dashboard", "whatsapp_state", "whatsapp_connect", "whatsapp_finish", "whatsapp_logout", "preview", "revise", "submit", "cleanup_preview", "cleanup",
+    let allowed = ["services_status", "services_action", "services_progress", "preferences", "preferences_save", "places", "places_save", "places_remove", "places_pages", "requirements", "network_status", "network_apply", "options", "connections", "media_inspect", "media_frame", "updates", "update_download", "backup_start", "backup_status", "backup_recent", "whatsapp_receipts", "whatsapp_audience", "whatsapp_audience_save", "dashboard", "whatsapp_state", "whatsapp_connect", "whatsapp_finish", "whatsapp_logout", "preview", "revise", "submit", "cleanup_preview", "cleanup",
                    "help", "telegram_status", "telegram_inspect", "telegram_detect", "telegram_save", "telegram_disconnect", "telegram_resume", "approve_status", "status_resolve", "evolution_engine", "evolution_engine_apply", "services_prepare"];
     if !allowed.contains(&operation.as_str()) {
         return Err("Unknown PostForge operation.".into());
@@ -390,7 +391,7 @@ fn main() {
 
             if let tauri::WindowEvent::CloseRequested{api,..}=event {api.prevent_close();let _=window.hide();}
         })
-        .invoke_handler(tauri::generate_handler![app_version, open_help_link, open_requirement, copy_review_text, copy_public_url, engine, choose_files, choose_workspace, open_calendar, open_releases, open_evolution_manager, copy_evolution_key, install_update, backup_location, tray_ui::tray_state])
+        .invoke_handler(tauri::generate_handler![app_version, open_help_link, open_requirement, copy_review_text, copy_public_url, engine, choose_files, choose_workspace, open_calendar, open_releases, open_evolution_manager, copy_evolution_key, install_update, backup_location, position::position_available, position::current_position, tray_ui::tray_state])
         .build(tauri::generate_context!())
         .expect("PostForge desktop could not start")
         .run(|app,event| {

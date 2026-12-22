@@ -94,7 +94,10 @@ def main():
                     "CFBundleIdentifier": "local.postforge.desktop", "CFBundleExecutable": "postforge-desktop",
                     "CFBundlePackageType": "APPL", "CFBundleShortVersionString": version,
                     "CFBundleVersion": version, "LSMinimumSystemVersion": "13.0",
-                    "NSHighResolutionCapable": True, "CFBundleIconFile": "PostForge",
+                    "NSHighResolutionCapable": True,
+                    **dict.fromkeys(("NSLocationWhenInUseUsageDescription", "NSLocationUsageDescription"),
+                                    "Shows which of your saved places is closest. Your position stays on this Mac unless you save it with a place. / "
+                                    "Muestra cuál de tus lugares guardados está más cerca. Tu posición no sale de este Mac, salvo que la guardes con un lugar."), "CFBundleIconFile": "PostForge",
                     "NSHumanReadableCopyright": "Copyright © 2026 Isaac Mateo Sarzosa Valencia and contributors"}
             (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
             icon(resources / "PostForge.icns")

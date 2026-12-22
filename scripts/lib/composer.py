@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 import file_lock
 import operation_guard
 import plan_post
+import places
 import pmlib
 
 TICKET_AGE = 24 * 3600
@@ -170,7 +171,7 @@ HELD = ("This plan's last send stopped partway and may have created some posts. 
 
 def revise(env, identifier, edited=None, youtube_title=None, regenerate_title=False, post_at=None):
     ticket = load_ticket(identifier)
-    with file_lock.exclusive(str(path_for(ticket["family"])) + ".lock"), operation_guard.maintenance(pmlib.ROOT):
+    with file_lock.exclusive(str(path_for(ticket["family"])) + ".lock"), operation_guard.maintenance(pmlib.ROOT, wait=plan_post.LEASE_WAIT):
         state = json.loads(path_for(ticket["family"]).read_text())
         if state["state"] != "review":
             raise pmlib.PMError(SENT if state["state"] == "completed" else HELD)
@@ -215,7 +216,7 @@ def submit(env, identifier, mode):
         raise pmlib.PMError("Choose drafts or direct scheduling.")
     ticket = load_ticket(identifier)
     family_path = path_for(ticket["family"])
-    with file_lock.exclusive(str(Path(pmlib.RUN_DIR) / "tunnel-url.lock")), file_lock.exclusive(str(family_path) + ".lock"), operation_guard.maintenance(pmlib.ROOT):
+    with file_lock.exclusive(str(Path(pmlib.RUN_DIR) / "tunnel-url.lock")), file_lock.exclusive(str(family_path) + ".lock"), operation_guard.maintenance(pmlib.ROOT, wait=plan_post.LEASE_WAIT):
         state = json.loads(family_path.read_text())
         if state["state"] == "completed":
             return dict(state["receipt"], already_submitted=True)
@@ -270,4 +271,4 @@ def options(env):
             "final_tag": pmlib.final_tag(env.get("CAPTION_FINAL_TAG", "")),
             "location_id": pmlib.default_location("facebook", env),
             "threads_location_id": pmlib.default_location("threads", env),
-            "threads_location_enabled": pmlib.threads_location_enabled(env)}
+            **places.book(env)}

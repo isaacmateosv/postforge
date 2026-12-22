@@ -26,6 +26,12 @@ cbc = "0.1"
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 sha2 = "0.10"
 
+# "Near me" in the places window (src/position.rs). Same versions Tauri already uses.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSDate"] }
+objc2-core-location = { version = "0.3", default-features = false, features = ["std", "CLLocation", "CLLocationManager"] }
+
 [profile.release]
 lto = true
 codegen-units = 1

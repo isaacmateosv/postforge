@@ -31,6 +31,7 @@ import unicodedata
 from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import places as saved_places
 import pmlib  # noqa: E402
 from create_draft import NEEDS_MEDIA, ollama_caption  # noqa: E402
 from pmlib import PMError, info  # noqa: E402
@@ -507,6 +508,9 @@ def verify_public_media_origin(env):
         raise PMError('Public media access is not ready. No posts were created. Open Postiz link & access, check again and use the detected link instead of requesting another one. / El acceso público a los archivos no está listo. No se creó ninguna publicación. Abre Enlace y acceso a Postiz, comprueba otra vez y usa el enlace detectado en lugar de pedir otro.')
 
 
+LEASE_WAIT = 600  # a Status to every contact takes a few minutes; a request made meanwhile queues behind it
+
+
 def nothing_created(error):
     """True when a failed run stopped before it could create any post or WhatsApp Status."""
     return getattr(error, "nothing_created", False) is True
@@ -515,7 +519,7 @@ def nothing_created(error):
 def run(env, p, dry_run, schedule=False):
     progress = {"creating": False}
     try:
-        with operation_guard.maintenance(pmlib.ROOT):
+        with operation_guard.maintenance(pmlib.ROOT, wait=LEASE_WAIT):
             return _run(env, p, dry_run, schedule, progress)
     except Exception as error:
         # Until the first post is requested a failure leaves nothing in Postiz or the WhatsApp
@@ -745,7 +749,9 @@ def _run(env, p, dry_run, schedule=False, progress=None):
         tagged = [location_for(locations, n, c, place, kinds) for n, c, place in usable]
         if any(tagged):
             names = ", ".join(sorted({NAMES[n] for (n, _, _), tag_id in zip(usable, tagged) if tag_id}))
-            result["notes"].append(f"Etiqueta de ubicación: {names}." if es else f"Location tag: {names}.")
+            place = next((name for name in (saved_places.name_for(env, tag_id) for tag_id in tagged if tag_id) if name), "")
+            result["notes"].append((f"Etiqueta de ubicación: {place} · {names}." if es else f"Location tag: {place} · {names}.") if place else
+                                   f"Etiqueta de ubicación: {names}." if es else f"Location tag: {names}.")
         untagged = sorted({NAMES[n] for (n, _, place), tag_id in zip(usable, tagged)
                            if place == "feed" and locations.get(n) and not tag_id})
         if untagged:

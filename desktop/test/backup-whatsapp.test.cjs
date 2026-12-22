@@ -47,3 +47,9 @@ test('Spanish explains the same',()=>{
   ui.complete('restore',{...INSPECTED,whatsapp_contacts:1168,whatsapp_contacts_restored:0,rollback:null});
   assert.match(ui.result(),/\nWhatsApp: vincula el mismo teléfono para recuperar sus 1\.?168 contactos de Estado\.$/);
 });
+
+test('a restore says what happens to pending posts and Statuses',()=>{
+  const ui=backup();
+  ui.complete('restore',{...INSPECTED,restored:true,posts_scheduled:3,posts_held:2,statuses_waiting:1});
+  assert.match(ui.result(),/3 scheduled posts continue here/);assert.match(ui.result(),/2 posts whose time already passed are drafts/);assert.match(ui.result(),/1 WhatsApp Statuses wait/);
+});

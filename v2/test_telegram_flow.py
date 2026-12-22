@@ -7,6 +7,7 @@ from unittest.mock import Mock
 import json
 
 from telegram_flow import Conversation
+from telegram_worker import TelegramError
 
 
 def save(path, value):
@@ -53,6 +54,102 @@ class FlowTests(unittest.TestCase):
             "caption": "New hours on Friday at 9am. ✨", "when_local": "Dec 1, 09:00",
             "targets": [{"network": "facebook", "placement": "feed"}], "warnings": [], "notes": [],
             "direct_schedule_available": True}}
+
+    def test_a_saved_place_can_be_chosen_or_left_out_for_one_post(self):
+        self.actions.options.return_value.update(default_place="111111", threads_location_enabled=False, places=[
+            {"key": "111111", "id": "111111", "threads_id": "", "name": "Shop"},
+            {"key": "222222", "id": "222222", "threads_id": "333333", "name": "Market"}])
+        self.ready()
+        self.assertEqual(self.flow.place_name(), "Shop")
+        self.callback("place"); self.callback("place_1")
+        data = self.flow.state["data"]
+        self.assertEqual((self.flow.state["stage"], data["location_id"], data["threads_location_id"]), ("ready", "222222", ""))
+        self.callback("place"); self.callback("place_9")
+        self.assertEqual(data["location_id"], "222222")
+        self.callback("place"); self.callback("place_none")
+        self.assertEqual((data["location_id"], self.flow.place_name()), ("", "Sin ubicación"))
+
+    def test_sending_content_first_starts_a_post(self):
+        self.message("Hola")
+        self.assertIsNone(self.flow.state.get("stage"))
+        self.message("Abrimos el viernes a las 9.")
+        self.assertEqual(self.flow.state["stage"], "mode")
+        self.callback("mode_exact")
+        self.assertEqual((self.flow.state["stage"], self.flow.state["data"]["body"]), ("assets", "Abrimos el viernes a las 9."))
+
+    def test_an_album_is_kept_whole_and_answered_once(self):
+        self.actions.download.side_effect = ["/a.jpg", "/b.jpg", "/c.jpg"]
+        for index in range(3):
+            message = {"from": {"id": 7}, "chat": {"id": 7, "type": "private"}, "photo": [{}], "media_group_id": "1"}
+            if index == 0:
+                message["caption"] = "Nuevo menú"
+            self.sequence += 1
+            self.flow.handle({"update_id": self.sequence, "message": message}, more=index < 2)
+        self.assertEqual(self.flow.state["data"]["media"], ["/a.jpg", "/b.jpg", "/c.jpg"])
+        self.assertEqual(self.flow.state["data"]["body"], "Nuevo menú")
+        self.assertEqual(self.send.call_count, 1)
+        self.actions.download.side_effect = ["/d.jpg"]
+        self.callback("mode_exact")
+        self.flow.handle({"update_id": 99, "message": {"from": {"id": 7}, "chat": {"id": 7, "type": "private"}, "photo": [{}]}})
+        self.assertEqual((self.flow.state["stage"], len(self.flow.state["data"]["media"])), ("assets", 4))
+
+    def test_an_answer_telegram_never_took_is_sent_again_without_repeating_the_action(self):
+        self.message("/new")
+        self.send.side_effect = TelegramError()
+        update = {"update_id": 50, "message": {"from": {"id": 7}, "chat": {"id": 7, "type": "private"}, "text": "/new"}}
+        with self.assertRaises(TelegramError):
+            self.flow.handle(update)
+        plan = self.flow.state["id"]
+        self.send.reset_mock(side_effect=True)
+        self.assertTrue(self.flow.handle(update))
+        self.assertEqual((self.flow.state["id"], self.send.call_count), (plan, 1))
+        self.flow.handle(update)
+        self.assertEqual(self.send.call_count, 1)
+
+    def test_a_refused_answer_never_blocks_the_chat_forever(self):
+        self.send.side_effect = TelegramError()
+        update = {"update_id": 50, "message": {"from": {"id": 7}, "chat": {"id": 7, "type": "private"}, "text": "/new"}}
+        failures = 0
+        for _ in range(12):
+            try:
+                self.flow.handle(update)
+                break
+            except TelegramError:
+                failures += 1
+        self.assertLess(failures, 8)
+
+    def test_a_submission_runs_once_even_if_its_receipt_is_lost(self):
+        self.ready(); self.callback("bake"); self.callback("schedule")
+        self.actions.submit.return_value = {"drafts": []}
+        prefix = self.flow.state["id"] + ":" + str(self.flow.state["version"]) + ":"
+        self.sequence += 1
+        update = {"update_id": self.sequence, "callback_query": {"id": "x", "from": {"id": 7}, "data": prefix + "confirm_submit",
+                                                                 "message": {"chat": {"id": 7, "type": "private"}}}}
+        self.send.side_effect = TelegramError()
+        with self.assertRaises(TelegramError):
+            self.flow.handle(update)
+        self.send.reset_mock(side_effect=True)
+        self.flow.handle(update)
+        self.actions.submit.assert_called_once()
+        self.assertEqual(self.flow.state["stage"], "done")
+        self.assertIn("Programado", self.send.call_args.kwargs["text"])
+
+    def test_a_tap_made_while_offline_still_counts(self):
+        self.message("/new")
+        self.send.side_effect = lambda method, **_: (_ for _ in ()).throw(TelegramError()) if method == "answerCallbackQuery" else None
+        self.callback("mode_exact")
+        self.assertEqual(self.flow.state["stage"], "content")
+
+    def test_a_typed_time_works_without_choosing_custom_first(self):
+        self.ready(); self.callback("delivery"); self.callback("dest_next")
+        self.assertEqual(self.flow.state["stage"], "time")
+        self.message("mañana a las 19:15")
+        self.actions.time_value.assert_called_with("mañana a las 19:15")
+        self.assertEqual(self.flow.state["stage"], "ready")
+
+    def test_a_damaged_conversation_file_starts_over(self):
+        path = Path(self.folder.name) / "damaged.json"; path.write_text("{")
+        self.assertEqual(Conversation(path, 7, True, self.actions, self.send, save).state, {})
 
     def test_saved_old_schedule_confirmation_cannot_approve_new_scope(self):
         self.ready()

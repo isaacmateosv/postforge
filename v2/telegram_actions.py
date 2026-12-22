@@ -26,7 +26,8 @@ class Actions:
     def current_env(self):
         # Live caption defaults do not change bot ownership or session identity.
         latest=pmlib.load_env()
-        for key in ('LOCAL_LLM_MODEL','CAPTION_FINAL_TAG','PM_RETENTION_DAYS'):
+        for key in ('LOCAL_LLM_MODEL','CAPTION_FINAL_TAG','PM_RETENTION_DAYS','POST_LOCATION_ID','POST_PLACES',
+                    'PM_THREADS_LOCATION','THREADS_LOCATION_ID'):
             if key in latest:self.env[key]=latest[key]
             else:self.env.pop(key,None)
         return self.env
@@ -59,9 +60,14 @@ class Actions:
             raise pmlib.PMError("This Status is no longer waiting for approval.")
 
     def tick(self):
-        whatsapp_pending.process(self.env)
+        try:
+            whatsapp_pending.process(self.env)
+        except (pmlib.PMError, OSError) as error:
+            print("WhatsApp queue skipped: " + str(error)[:160], flush=True)
         import link_watch
         link_watch.tick(self.env, notify=self.notify)
+        import delivery_watch
+        delivery_watch.tick(self.env, notify=self.notify)
 
     def time_value(self, value):
         zone = composer.plan_post.ZoneInfo(self.env.get("PM_TIMEZONE", "America/Guayaquil"))
@@ -72,7 +78,13 @@ class Actions:
             when = (now + timedelta(days=value == "tomorrow")).replace(
                 hour=19 if value == "today" else 9, minute=0, second=0, microsecond=0)
         else:
-            when = datetime.strptime(value, "%Y-%m-%d %H:%M").replace(tzinfo=zone)
+            try:
+                when = datetime.strptime(value, "%Y-%m-%d %H:%M").replace(tzinfo=zone)
+            except ValueError:
+                # "tomorrow 7:15 pm", "viernes a las 18:00": the same reader the WhatsApp chat uses.
+                when, _ = composer.plan_post.parse_when(value, now)
+                if when is None:
+                    raise pmlib.PMError("Write a date and time, for example tomorrow 7:15 pm.") from None
         if when < now + composer.plan_post.MIN_SCHEDULE_LEAD:
             raise pmlib.PMError("Choose a time at least five minutes in the future.")
         return when.isoformat()
@@ -99,7 +111,10 @@ class Actions:
             message.get("video") or message.get("document") or {})
         if type(file.get("file_size")) is int and file["file_size"] > MAX_FILE:
             raise pmlib.PMError("Telegram bot downloads support up to 20 MB. Use the desktop app for larger files.")
-        metadata = self.call("getFile", file_id=file["file_id"])
+        try:
+            metadata = self.call("getFile", file_id=file["file_id"])
+        except Exception:
+            raise pmlib.PMError("Telegram media download failed. Try again or use the desktop app.") from None
         length = metadata.get("file_size")
         remote = metadata.get("file_path", "")
         path = Path(remote)

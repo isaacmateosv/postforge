@@ -107,11 +107,16 @@ def run():
                     telegram_worker.STATE = FOLDER / "telegram.json"
                     telegram_worker.run()
                 else:
+                    import delivery_watch
                     import link_watch
                     while not STOP.exists():
-                        env = pmlib.load_env()
-                        whatsapp_pending.process(env)
-                        link_watch.tick(env)
+                        try:
+                            env = pmlib.load_env()
+                            whatsapp_pending.process(env)
+                            link_watch.tick(env)
+                            delivery_watch.tick(env)
+                        except Exception as exc:  # approved Statuses depend on this loop staying alive
+                            print("Local task skipped (%s); trying again on the next pass." % type(exc).__name__, flush=True)
                         for _ in range(15):
                             if STOP.exists():
                                 break

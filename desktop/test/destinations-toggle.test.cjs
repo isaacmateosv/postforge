@@ -10,7 +10,7 @@ function composer(networks){
     destinations:{querySelectorAll:selector=>selector==='input:checked'?inputs.filter(input=>input.checked):selector==='input:not(:disabled)'?inputs.filter(input=>!input.disabled):inputs}};
   const handlers={},calls={invalidate:0};
   const context={state:{media:[],language:'en'},text:(en,es)=>context.state.language==='es'?es:en,$:id=>elements[id],
-    renderYouTubeRoute:()=>{},invalidate:()=>{calls.invalidate++;},bind:(id,fn)=>{handlers[id]=fn;}};
+    renderYouTubeRoute:()=>{},renderLocation:()=>{},invalidate:()=>{calls.invalidate++;},bind:(id,fn)=>{handlers[id]=fn;}};
   vm.createContext(context);
   const source=fs.readFileSync(path.join(__dirname,'../ui/app.js'),'utf8');
   const functions=source.slice(source.indexOf('function updateNetworkOptions()'),source.indexOf('function form()'));

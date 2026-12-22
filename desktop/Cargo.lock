@@ -2789,6 +2789,9 @@ version = "2.2.0"
 dependencies = [
  "aes",
  "cbc",
+ "objc2",
+ "objc2-core-location",
+ "objc2-foundation",
  "pbkdf2",
  "serde",
  "serde_json",
