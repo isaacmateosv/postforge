@@ -122,21 +122,26 @@ def multipart(fields, file_field, file_path, mime=None):
     return "multipart/form-data; boundary=" + boundary, b"".join(parts)
 
 
-def run(cmd, check=True):
-    """Run a command, return stdout (stripped). Raises PMError on failure when check=True."""
-    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+def run(cmd, check=True, timeout=None):
+    """Run a command, return stdout (stripped). Raises PMError on failure when check=True, and past `timeout` seconds."""
+    try:
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise PMError("No answer after %d seconds: %s ..." % (timeout, " ".join(cmd[:4]))) from None
     if check and proc.returncode != 0:
         raise PMError("Command failed: " + " ".join(cmd[:4]) + " ...\n" + proc.stderr.strip()[-800:])
     return proc.stdout.strip()
 
 
-def psql(sql, env):
-    """Run SQL inside pm-postgres and return rows as lists of strings (unaligned, tab-separated)."""
+def psql(sql, env, timeout=60):
+    """Run SQL inside pm-postgres and return rows as lists of strings (unaligned, tab-separated).
+
+    Bounded: when Docker's file sharing freezes, the database accepts the question and never answers."""
     out = run([
         "docker", "exec", "-i", "pm-postgres", "psql",
         "-U", env.get("POSTGRES_USER", "postiz"), "-d", env.get("POSTGRES_DB", "postiz"),
         "-t", "-A", "-F", "\t", "-v", "ON_ERROR_STOP=1", "-c", sql,
-    ])
+    ], timeout=timeout)
     # Only psql's own newline ends a row: splitlines() also cuts at U+2028 and others inside a message.
     return [line.split("\t") for line in out.split("\n") if line]
 

@@ -21,6 +21,7 @@ import pmlib
 import whatsapp_pending
 
 STATE = Path(pmlib.RUN_DIR) / "delivery-watch.json"
+CHAT = Path(pmlib.RUN_DIR) / "delivery-chat.json"
 CHECK_SECONDS = 60
 SLOW_SECONDS = 900         # checks that rarely change: logins, disk, Postiz's recovery job
 LATE_SECONDS = 15 * 60     # the slowest post so far was confirmed 2 minutes after its time
@@ -109,10 +110,13 @@ def recovery_running():
 
 def observe(env, slow):
     """What is true now. A part that cannot be read is None, never "fine"."""
-    found = {"posts": None, "channels": None, "whatsapp": None, "services": None, "recovery": None, "disk": None}
+    found = {"posts": None, "channels": None, "whatsapp": None, "services": None, "recovery": None, "disk": None, "database": None}
     try:
-        found["posts"] = [json.loads(row[0]) for row in pmlib.psql(POSTS, env)]
-    except (pmlib.PMError, OSError, ValueError, IndexError):
+        found["posts"] = [json.loads(row[0]) for row in pmlib.psql(POSTS, env, timeout=20)]
+        found["database"] = True
+    except (pmlib.PMError, OSError):
+        found["database"] = False
+    except (ValueError, IndexError):
         pass
     try:
         code, body = pmlib.http("GET", "http://localhost:8080/instance/connectionState/" + env.get("WA_INSTANCE", "status-engine"),
@@ -124,13 +128,15 @@ def observe(env, slow):
         found["services"] = pmlib.http("GET", env.get("POSTIZ_LOCAL_URL", "http://localhost:4200").rstrip("/") + "/api/", timeout=5)[0] == 200
     except pmlib.PMError:
         found["services"] = False
-    if slow:
+    if slow and found["database"]:
         try:
-            found["channels"] = [json.loads(row[0]) for row in pmlib.psql(CHANNELS, env)]
+            found["channels"] = [json.loads(row[0]) for row in pmlib.psql(CHANNELS, env, timeout=20)]
         except (pmlib.PMError, OSError, ValueError, IndexError):
             pass
-        found["disk"] = shutil.disk_usage(pmlib.ROOT).free
         found["recovery"] = recovery_running()
+        remember_chat(env)
+    if slow:
+        found["disk"] = shutil.disk_usage(pmlib.ROOT).free
     return found
 
 
@@ -162,7 +168,10 @@ def problems(env, found, state, now, es):
                 "⚠ The WhatsApp Status of %s was not sent: it still needs your approval.",
                 "⚠ El Estado de WhatsApp del %s no se envió: todavía necesita tu aprobación.")) % local(env, item.get("when"))
     for key, bad, text in (
-            ("services", found["services"] is False, say("⚠ Postiz is not answering. Scheduled posts wait until it returns. Open PostForge → Services.",
+            ("database", found.get("database") is False, say(
+                "✖ Postiz's database is not answering, so nothing can publish. On the computer that runs PostForge, answer any system message asking for access for Docker; if there is none, restart Docker Desktop. Scheduled posts continue afterwards.",
+                "✖ La base de datos de Postiz no responde, así que nada puede publicarse. En el computador donde corre PostForge, responde cualquier mensaje del sistema que pida acceso para Docker; si no hay ninguno, reinicia Docker Desktop. Las publicaciones programadas continúan después.")),
+            ("services", found["services"] is False and found.get("database") is not False, say("⚠ Postiz is not answering. Scheduled posts wait until it returns. Open PostForge → Services.",
                                                          "⚠ Postiz no responde. Las publicaciones programadas esperan hasta que vuelva. Abre PostForge → Servicios.")),
             ("whatsapp", found["whatsapp"] == "closed" and bool(state.get("linked")), say(
                 "⚠ WhatsApp is disconnected. Statuses wait until you link the phone again in PostForge.",
@@ -221,10 +230,26 @@ def renew_threads(env, found, state, now):
             return
 
 
+def remember_chat(env):
+    """Keep the owner's chat at hand: looking it up needs the database, which may be what failed."""
+    import wa_inbox
+    try:
+        instance, _, number, _ = wa_inbox.own_identity(env)
+        value = json.dumps([instance, number])
+        if not CHAT.exists() or CHAT.read_text() != value:
+            with os.fdopen(os.open(CHAT, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as handle:
+                handle.write(value)
+    except Exception:
+        pass  # WhatsApp is optional
+
+
 def own_chat(env, text):
     """The owner's own WhatsApp chat, for when Telegram is off or unreachable."""
     import wa_inbox
-    instance, _, number, _ = wa_inbox.own_identity(env)
+    try:
+        instance, number = json.loads(CHAT.read_text())
+    except (OSError, ValueError):
+        instance, _, number, _ = wa_inbox.own_identity(env)
     code, _ = pmlib.http("POST", "http://localhost:8080/message/sendText/" + instance,
                          {"apikey": env.get("AUTHENTICATION_API_KEY", "")}, {"number": number, "text": wa_inbox.REPLY_MARK + "\n" + text}, timeout=30)
     if code >= 400:

@@ -127,6 +127,7 @@ El dominio temporal de TryCloudflare puede cambiar al reiniciar el conector, y C
 4. Después de restaurar, los servicios y Telegram siguen en pausa. Revisa la URL pública, el gateway, las sesiones y la zona horaria; luego inicia los servicios y activa Telegram expresamente.
 5. La sesión de WhatsApp nunca viaja en un respaldo, así que vincula el teléfono otra vez con QR. Los respaldos guardan los contactos de la audiencia "todos los contactos" del Estado: al vincular el mismo teléfono, vuelven.
 6. Las publicaciones programadas continúan en el computador nuevo, hasta una hora tarde la primera vez. Las que ya pasaron de hora quedan como borradores para que no salgan dos veces; revisa si el computador anterior las envió. Los Estados de WhatsApp sin enviar esperan tu aprobación.
+   En una Mac, guarda PostForge fuera de **Documentos**, **Escritorio** y **Descargas** (por ejemplo, en tu carpeta de inicio). macOS puede pedir permiso para usar esas carpetas y Docker se detiene hasta que alguien responda en el computador.
 
 **Para un computador que queda encendido:** haz que Docker y PostForge se abran al iniciar sesión y desactiva la suspensión. PostForge reinicia sus agentes mientras está abierto.
 

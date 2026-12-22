@@ -127,6 +127,7 @@ TryCloudflare’s temporary hostname can change after a connector restart, and C
 4. After restore, services and Telegram remain paused. Check the public URL, gateway, channel sessions and timezone, then start services and explicitly enable Telegram.
 5. The WhatsApp session never moves with a backup, so link the phone again by QR. Backups keep the contacts behind the "all contacts" Status audience: linking the same phone brings them back.
 6. Scheduled posts continue on the new computer, up to an hour late the first time. Posts whose time already passed become drafts so they can't publish twice; check whether the old computer sent them. Unsent WhatsApp Statuses wait for your approval.
+   On a Mac, keep PostForge outside **Documents**, **Desktop** and **Downloads** (for example in your home folder). macOS can ask for permission to use those folders, and Docker stops until someone at the computer answers.
 
 **For a computer that stays on:** let Docker and PostForge open at login, and turn off sleep. PostForge restarts its background agents while it is open.
 

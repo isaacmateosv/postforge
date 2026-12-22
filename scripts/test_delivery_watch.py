@@ -70,6 +70,27 @@ class Watcher(Folder):
         self.assertIn("WhatsApp is disconnected", self.sent[0]); self.assertIn("Postiz is not answering", self.sent[0])
         self.check(FINE); self.check(down); self.check(down, 6); self.assertEqual(len(self.sent), 2)
 
+    def test_a_frozen_database_is_reported_even_while_postiz_shows_its_page(self):
+        def http(method, url, *args, **kwargs):
+            return 200, {"instance": {"state": "open"}}
+        with patch.object(pmlib, "psql", side_effect=pmlib.PMError("No answer after 20 seconds")), patch.object(pmlib, "http", side_effect=http):
+            found = watch.observe({}, True)
+        self.assertIs(found["database"], False); self.assertIsNone(found["channels"])
+        self.check(found); self.check(found, 6); self.check(found, 6)
+        self.assertEqual(len(self.sent), 1); self.assertIn("restart Docker Desktop", self.sent[0])
+
+    def test_the_notice_reaches_the_own_chat_without_the_database(self):
+        with patch.object(watch, "CHAT", self.root / "run/chat.json"), \
+             patch.object(wa_inbox, "own_identity", return_value=("engine", "id", "593", set())) as look:
+            watch.remember_chat({}); look.side_effect = pmlib.PMError("no database")
+            with patch.object(pmlib, "http", return_value=(201, {})) as send:
+                self.assertTrue(watch.deliver({}, None, "notice"))
+            self.assertEqual(send.call_args.args[3]["number"], "593")
+
+    def test_a_command_that_never_answers_ends(self):
+        with self.assertRaisesRegex(pmlib.PMError, "No answer"):
+            pmlib.run([sys.executable, "-c", "import time; time.sleep(30)"], timeout=1)
+
     def test_logins_warn_a_week_and_two_days_ahead(self):
         def at(days):
             stamp = datetime.fromtimestamp(self.now + 1200 + days * 86400, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
