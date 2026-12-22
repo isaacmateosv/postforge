@@ -17,6 +17,7 @@
 - An approved WhatsApp Status waits while the phone is unlinked instead of failing, and restarting the WhatsApp receiver no longer marks a Status being sent as failed, which invited sending it twice
 - Requests made while a Status is on its way to your contacts wait their turn instead of being refused. A plan that was saved only in part can't be approved again, so its posts aren't duplicated
 - A WhatsApp message with an unusual line separator no longer stops the receiver. A newly linked phone never replays commands from its history, and an unreadable Status queue is no longer overwritten
+- Reconnect an account in one step. **Connections → Reconnect** opens that network's own sign-in for that account, built from each installation's address and app keys, and confirms by itself when it is done. Facebook and Instagram can be renewed at any time, and show the days left during the last two weeks. Postiz refuses a different account, so scheduled posts keep theirs
 
 ## [2.2.0]
 

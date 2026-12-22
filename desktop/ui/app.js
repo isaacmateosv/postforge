@@ -1565,23 +1565,57 @@ async function showConnections(renew=false){
       if(item.state==="renewal"){const hint=document.createElement("small");hint.textContent=text("This is normal between uses: the temporary access token expired. Postiz can request a fresh one with the saved refresh credential. Use Check & renew to verify now; reconnect only if renewal fails.","Es normal entre usos: venció el token de acceso temporal. Postiz puede solicitar otro con la credencial de renovación guardada. Usa Revisar y renovar para comprobarlo ahora; reconecta solo si falla.");row.append(hint);}
       if(item.expires){const expiry=document.createElement("small");expiry.textContent=(item.state==="renewal"?text("Last access token expired: ","El último token de acceso venció: "):item.can_renew?text("Access token renews automatically · current validity: ","El token de acceso se renueva automáticamente · vigencia actual: "):text("Credential valid until: ","Credencial vigente hasta: "))+new Date(/(Z|[+-]\d{2}:\d{2})$/.test(item.expires)?item.expires:item.expires+'Z').toLocaleString(state.language==="es"?"es-EC":"en");row.append(expiry);}
       const action=window.PostForgeNetworkGuidance.account(item);
-      if(action==="reconnect" || action==="manage"){
-        const button=document.createElement("button");button.type="button";
-        button.textContent=action==="reconnect"?text("Reconnect this account","Reconectar esta cuenta"):text("Manage in Postiz","Administrar en Postiz");
-        button.onclick=()=>action==="reconnect"?reconnectAccount(item.network):openVerifiedPostiz();row.append(button);
+      if(Number.isFinite(item.days_left)){
+        stateLabel.className="connection-attention";
+        stateLabel.textContent=item.days_left<1?text("Expires today","Vence hoy"):text("Expires in "+item.days_left+(item.days_left===1?" day":" days"),"Vence en "+item.days_left+(item.days_left===1?" día":" días"));
+      }
+      if(action==="reconnect" || action==="extend" || action==="manage"){
+        const button=document.createElement("button");button.type="button";button.dataset.reconnect=item.id || "";
+        button.textContent=action==="manage"?text("Manage in Postiz","Administrar en Postiz"):text("Reconnect "+(names[item.network] || item.network),"Reconectar "+(names[item.network] || item.network));
+        if(action==="reconnect" || Number.isFinite(item.days_left))button.classList.add("primary");
+        button.onclick=()=>action==="manage"?openVerifiedPostiz():item.direct_login?reconnectDirect(item,button):reconnectAccount(item.network);row.append(button);
       }
       $("connection-rows").append(row);
     }
     const good=result.items.filter(item=>item.state==="connected").length;
     const renewal=result.items.filter(item=>item.state==="renewal").length;
-    const attention=result.items.length-good-renewal;
-    $("connection-summary").dataset.state=attention?"attention":"ready";
-    $("connection-summary").textContent=attention?text("Only the accounts marked below need attention. A temporary link change does not sign every social account out.","Solo las cuentas señaladas abajo requieren atención. Un cambio de enlace temporal no cierra las sesiones de todas tus redes."):result.items.length?text("No account is currently marked for reconnection. Temporary tokens can renew on use; use Check & renew to verify now.","Ninguna cuenta está marcada para reconectar. Los tokens temporales pueden renovarse al usarlos; usa Revisar y renovar para comprobar ahora."):text("No channels found. Open Postiz to add your social accounts.","No se encontraron canales. Abre Postiz para añadir tus cuentas de redes.");
-    $("connections-open").textContent=attention?text("Connections · needs attention","Conexiones · requiere atención"):renewal?text("Connections · refresh on use","Conexiones · renovación al usarse"):text("Connections ","Conexiones ")+good+"/"+result.items.length;
+    const attention=result.items.length-good-renewal,expiring=result.items.filter(item=>Number.isFinite(item.days_left)).length;
+    $("connection-summary").dataset.state=attention || expiring?"attention":"ready";
+    $("connection-summary").textContent=attention?text("Only the accounts marked below need attention. A temporary link change does not sign every social account out.","Solo las cuentas señaladas abajo requieren atención. Un cambio de enlace temporal no cierra las sesiones de todas tus redes."):expiring?text("A connection expires soon. Reconnect it now to restart its 60 days; scheduled posts stay as they are.","Una conexión vence pronto. Reconéctala ahora para reiniciar sus 60 días; las publicaciones programadas no cambian."):result.items.length?text("No account is currently marked for reconnection. Temporary tokens can renew on use; use Check & renew to verify now.","Ninguna cuenta está marcada para reconectar. Los tokens temporales pueden renovarse al usarlos; usa Revisar y renovar para comprobar ahora."):text("No channels found. Open Postiz to add your social accounts.","No se encontraron canales. Abre Postiz para añadir tus cuentas de redes.");
+    $("connections-open").textContent=attention || expiring?text("Connections · needs attention","Conexiones · requiere atención"):renewal?text("Connections · refresh on use","Conexiones · renovación al usarse"):text("Connections ","Conexiones ")+good+"/"+result.items.length;
     $("connections-open").classList.toggle("ready",good===result.items.length && good>0);
     $("connection-checked").textContent=text("Checked: ","Revisado: ")+new Date(result.checked_at).toLocaleTimeString(state.language==="es"?"es-EC":"en")+(result.checks_incomplete?text(" · Some renewal checks could not finish. Check local services and try again."," · Algunas comprobaciones no terminaron. Revisa los servicios locales y vuelve a intentar."):"");
   }catch(error){$("connection-rows").textContent=friendlyError(error);}
   finally{state.connectionsPending=false;$("connections-refresh").disabled=false;}
+}
+// Opens the network's sign-in for this account and watches until Postiz records the new connection.
+const RECONNECT_WAIT=15*60*1000,RECONNECT_POLL=5000;
+async function reconnectDirect(item,button){
+  if(state.reconnecting)return;
+  const name=button.textContent.replace(/^\S+\s/,""),note=$("connection-reconnect"),run=state.reconnecting={};
+  document.querySelectorAll("[data-reconnect]").forEach(other=>{other.disabled=true;});
+  const finish=()=>{if(state.reconnecting===run)state.reconnecting=null;document.querySelectorAll("[data-reconnect]").forEach(other=>{other.disabled=false;});$("connection-reconnect-cancel").hidden=true;$("connection-reconnect-help").hidden=true;};
+  $("connection-reconnect-cancel").onclick=()=>{finish();note.textContent="";};
+  $("connection-reconnect-help").onclick=()=>{finish();note.textContent="";reconnectAccount(item.network);};
+  note.textContent=text("Preparing the "+name+" sign-in…","Preparando el inicio de sesión de "+name+"…");
+  try{await invoke("open_reconnect",{id:item.id});}
+  catch(error){if(state.reconnecting===run){finish();note.textContent=friendlyError(error);}return;}
+  if(state.reconnecting!==run)return;
+  note.textContent=text("Finish in your browser: sign in to "+name+", choose “"+item.name+"” and keep every permission on. This window confirms it by itself.","Termina en tu navegador: inicia sesión en "+name+", elige «"+item.name+"» y deja todos los permisos activados. Esta ventana lo confirma sola.");
+  $("connection-reconnect-cancel").hidden=false;$("connection-reconnect-help").hidden=false;
+  const until=Date.now()+RECONNECT_WAIT;
+  while(state.reconnecting===run && Date.now()<until){
+    await new Promise(resolve=>setTimeout(resolve,RECONNECT_POLL));
+    if(state.reconnecting!==run)return;
+    let current;try{current=(await engine("connections")).items.find(other=>other.id===item.id);}catch(_){continue;}
+    if(state.reconnecting!==run)return;
+    if(current && current.state==="connected" && current.updated!==item.updated && current.expires!==item.expires){
+      finish();await showConnections();
+      const expires=current.expires && !current.can_renew?new Date(/(Z|[+-]\d{2}:\d{2})$/.test(current.expires)?current.expires:current.expires+"Z").toLocaleDateString(state.language==="es"?"es-EC":"en"):"";
+      note.textContent=text("✓ "+name+" is connected again"+(expires?" until "+expires:"")+".","✓ "+name+" está conectado otra vez"+(expires?" hasta el "+expires:"")+".");return;
+    }
+  }
+  if(state.reconnecting===run){finish();note.textContent=text("The new sign-in has not arrived. Try again, or check the message on the browser page.","El nuevo inicio de sesión no llegó. Vuelve a intentar o revisa el mensaje en la página del navegador.");}
 }
 async function connectionsOpen(){openDialog("connections-dialog");await showConnections();}
 bind("connections-open",connectionsOpen);

@@ -232,6 +232,39 @@ def receipts(env, payload=None):
     return {'items':rows[:5],'page':page,'has_more':len(rows)>5}
 
 
+# Where each network's own sign-in lives. A link from anywhere else is never opened.
+LOGIN_HOSTS={'facebook':('www.facebook.com',),'instagram':('www.facebook.com',),'instagram-standalone':('www.instagram.com',),
+             'threads':('www.threads.net','www.threads.com','threads.net'),'youtube':('accounts.google.com',),'tiktok':('www.tiktok.com',)}
+EXPIRY_NOTICE_DAYS=14
+
+
+def reconnect_link(env,payload):
+    """The network's sign-in page for one connected account, made by this installation's own Postiz.
+
+    Postiz builds it from this installation's public address and app keys, keeps it valid for an hour, and only
+    accepts the account the channel already uses. Nothing changes until the person finishes signing in."""
+    import network_settings
+    from urllib.parse import urlsplit
+    identifier=str(payload.get('id') or '')
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}',identifier):raise pmlib.PMError('Choose a connected account. / Elige una cuenta conectada.')
+    client=pmlib.Postiz(env);quoted=lambda value:"'"+value.replace("'","''")+"'"
+    rows=pmlib.psql('SELECT jsonb_build_object(\'network\',"providerIdentifier",\'account\',"internalId")::text FROM "Integration" WHERE id='
+                    +quoted(identifier)+' AND "organizationId"='+quoted(client.org_id)+' AND "deletedAt" IS NULL',env)
+    if not rows:raise pmlib.PMError('That account is no longer in Postiz. Check connections again. / Esa cuenta ya no está en Postiz. Revisa las conexiones otra vez.')
+    channel=json.loads(rows[0][0]);network=channel['network']
+    if network not in LOGIN_HOSTS:raise pmlib.PMError('Reconnect this network from Postiz. / Reconecta esta red desde Postiz.')
+    access=network_settings.status(check=True,force=True)
+    if not access.get('reachable') or access.get('needs_sync'):
+        raise pmlib.PMError("Postiz's public link is not ready, and the sign-in returns through it. Check Postiz Link & Access, then try again. / El enlace público de Postiz no está listo y el inicio de sesión vuelve por ahí. Revisa Enlace y acceso de Postiz y vuelve a intentar.")
+    code,body=pmlib.http('GET',client.base+'/social/'+quote(network,safe='')+'?refresh='+quote(str(channel['account']),safe=''),{'Authorization':client._key},timeout=30)
+    url=body.get('url') if code==200 and isinstance(body,dict) else None
+    try:parts=urlsplit(url or '')
+    except ValueError:parts=urlsplit('')
+    if parts.scheme!='https' or parts.netloc not in LOGIN_HOSTS[network]:
+        raise pmlib.PMError('Postiz could not prepare the sign-in. Check that this network\'s app keys are configured. / Postiz no pudo preparar el inicio de sesión. Revisa que las claves de la app de esta red estén configuradas.')
+    return {'url':url,'network':network}
+
+
 def connections(env, renew=False):
     from datetime import datetime,timezone
     client=pmlib.Postiz(env);org="'"+client.org_id.replace("'","''")+"'"
@@ -253,7 +286,9 @@ def connections(env, renew=False):
         elif item['disabled']:state='paused'
         elif expiry and expiry<=now:state='renewal' if item['can_renew'] else 'reconnect'
         if state=='renewal' and item.get('id'):expired.append(item['id'])
-        result.append({key:item.get(key) for key in ('name','network','expires','updated')}|{'state':state,'can_renew':item['can_renew']})
+        days=(expiry-now).days if expiry and not item['can_renew'] and state=='connected' else None
+        result.append({key:item.get(key) for key in ('id','name','network','expires','updated')}|{'state':state,'can_renew':item['can_renew'],
+            'days_left':days if days is not None and days<=EXPIRY_NOTICE_DAYS else None,'direct_login':item['network'] in LOGIN_HOSTS})
     if renew and expired:
         from concurrent.futures import ThreadPoolExecutor
         def check(identifier):

@@ -107,7 +107,8 @@ The cloud Bot API download path accepts files up to 20 MB. Use the desktop app f
 | New temporary link detected | Choose **Use detected link**, then wait for verification. |
 | Public link unreachable | Check Docker/internet and try **Check access**. Green account tokens do not verify file delivery. |
 | Token renews on next use | Use **Connections → Check & renew**. Reconnect only if renewal fails. |
-| One account needs reconnection | Follow that account’s reconnect guide; keep other channels intact. |
+| One account needs reconnection | Press **Reconnect** next to it, sign in to the network and choose the same account. PostForge confirms it. |
+| Facebook or Instagram expires soon | They last about 60 days. Press **Reconnect** any time before; the 60 days start again and scheduled posts don’t change. |
 
 ```text
 Public link → gateway password + authenticator → Postiz login → calendar

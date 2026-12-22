@@ -34,7 +34,7 @@ fn run_engine(project: PathBuf, operation: String, mut payload: Value) -> Result
     if !valid_workspace(&project) {
         return Err("Local installation not found. Open Settings → Advanced recovery. / No se encontró la instalación local. Abre Ajustes → Recuperación avanzada.".into());
     }
-    let allowed = ["services_status", "services_action", "services_progress", "preferences", "preferences_save", "places", "places_save", "places_remove", "places_pages", "requirements", "network_status", "network_apply", "options", "connections", "media_inspect", "media_frame", "updates", "update_download", "backup_start", "backup_status", "backup_recent", "whatsapp_receipts", "whatsapp_audience", "whatsapp_audience_save", "dashboard", "whatsapp_state", "whatsapp_connect", "whatsapp_finish", "whatsapp_logout", "preview", "revise", "submit", "cleanup_preview", "cleanup",
+    let allowed = ["services_status", "services_action", "services_progress", "preferences", "preferences_save", "places", "places_save", "places_remove", "places_pages", "requirements", "network_status", "network_apply", "options", "connections", "reconnect_link", "media_inspect", "media_frame", "updates", "update_download", "backup_start", "backup_status", "backup_recent", "whatsapp_receipts", "whatsapp_audience", "whatsapp_audience_save", "dashboard", "whatsapp_state", "whatsapp_connect", "whatsapp_finish", "whatsapp_logout", "preview", "revise", "submit", "cleanup_preview", "cleanup",
                    "help", "telegram_status", "telegram_inspect", "telegram_detect", "telegram_save", "telegram_disconnect", "telegram_resume", "approve_status", "status_resolve", "evolution_engine", "evolution_engine_apply", "services_prepare"];
     if !allowed.contains(&operation.as_str()) {
         return Err("Unknown PostForge operation.".into());
@@ -158,6 +158,23 @@ async fn open_calendar(app: tauri::AppHandle) -> Result<(), String> {
         .await.map_err(|_| "Workspace unavailable.")??;
     let url = options["calendar_url"].as_str().ok_or("Postiz URL unavailable.")?;
     app.opener().open_url(url, None::<&str>).map_err(|_| "Could not open Postiz.".into())
+}
+
+// Opens the network's own sign-in for one account. The link comes from this installation's Postiz and
+// stays out of the page; it must lead to one of the networks PostForge publishes to.
+#[tauri::command]
+async fn open_reconnect(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let root = app.state::<Workspace>().0.lock().map_err(|_| "Workspace is busy.")?.clone();
+    let link = tauri::async_runtime::spawn_blocking(move || run_engine(root, "reconnect_link".into(), serde_json::json!({"id": id})))
+        .await.map_err(|_| "Workspace unavailable.")??;
+    let url = link["url"].as_str().unwrap_or("");
+    let parsed = tauri::Url::parse(url).map_err(|_| "The sign-in link is not valid. / El enlace de inicio de sesión no es válido.")?;
+    let hosts = ["www.facebook.com", "www.instagram.com", "www.threads.net", "www.threads.com", "threads.net", "accounts.google.com", "www.tiktok.com"];
+    if parsed.scheme() != "https" || !hosts.contains(&parsed.host_str().unwrap_or("")) || !parsed.username().is_empty() || parsed.port().is_some() {
+        return Err("The sign-in link is not valid. / El enlace de inicio de sesión no es válido.".into());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(|_| "Could not open your browser. / No se pudo abrir el navegador.".into())
 }
 
 #[tauri::command]
@@ -391,7 +408,7 @@ fn main() {
 
             if let tauri::WindowEvent::CloseRequested{api,..}=event {api.prevent_close();let _=window.hide();}
         })
-        .invoke_handler(tauri::generate_handler![app_version, open_help_link, open_requirement, copy_review_text, copy_public_url, engine, choose_files, choose_workspace, open_calendar, open_releases, open_evolution_manager, copy_evolution_key, install_update, backup_location, position::position_available, position::current_position, tray_ui::tray_state])
+        .invoke_handler(tauri::generate_handler![app_version, open_help_link, open_requirement, copy_review_text, copy_public_url, engine, choose_files, choose_workspace, open_calendar, open_reconnect, open_releases, open_evolution_manager, copy_evolution_key, install_update, backup_location, position::position_available, position::current_position, tray_ui::tray_state])
         .build(tauri::generate_context!())
         .expect("PostForge desktop could not start")
         .run(|app,event| {

@@ -57,6 +57,9 @@ def dispatch(operation, payload):
         import network_settings
         return network_settings.status(check=True,force=payload.get("force") is True) if operation=="network_status" else network_settings.apply(payload)
     env = pmlib.load_env()
+    if operation == "reconnect_link":
+        import desktop_status
+        return desktop_status.reconnect_link(env,payload)
     if operation == "connections":
         import desktop_status
         return desktop_status.connections(env,renew=payload.get("renew") is True)

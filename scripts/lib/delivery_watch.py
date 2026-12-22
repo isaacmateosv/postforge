@@ -180,15 +180,15 @@ def problems(env, found, state, now, es):
         network = channel["network"].split("-")[0]
         name, expires = NAMES.get(network, channel["network"]), moment(channel.get("expires")) if channel.get("expires") else None
         if channel["refresh_needed"] or channel["unfinished"]:
-            slow["login:" + channel["id"]] = say("✖ %s needs you to connect it again. Its posts fail until then. Open PostForge → Connections.",
-                                                 "✖ Debes volver a conectar %s. Sus publicaciones fallarán hasta entonces. Abre PostForge → Conexiones.") % name
+            slow["login:" + channel["id"]] = say("✖ %s needs you to connect it again. Its posts fail until then. Open PostForge → Connections and press Reconnect.",
+                                                 "✖ Debes volver a conectar %s. Sus publicaciones fallarán hasta entonces. Abre PostForge → Conexiones y pulsa Reconectar.") % name
         elif expires and network in NO_RENEWAL:
             left = (expires - now) / 86400
             step = next((days for days in sorted(WARN_DAYS) if left <= days), None)
             if step:
                 slow["expires:%s:%s:%s" % (channel["id"], channel["expires"], step)] = say(
-                    "⚠ The %s connection expires on %s and cannot renew itself. Connect it again before then: PostForge → Connections.",
-                    "⚠ La conexión de %s vence el %s y no se renueva sola. Vuelve a conectarla antes: PostForge → Conexiones.") % (name, local(env, channel["expires"]))
+                    "⚠ The %s connection expires on %s and cannot renew itself. Connect it again before then: PostForge → Connections → Reconnect.",
+                    "⚠ La conexión de %s vence el %s y no se renueva sola. Vuelve a conectarla antes: PostForge → Conexiones → Reconectar.") % (name, local(env, channel["expires"]))
     if found["disk"] is not None and found["disk"] < LOW_DISK:
         slow["disk"] = say("⚠ This computer is almost out of disk space (%.1f GB free). Posting stops when it fills up.",
                            "⚠ Este computador casi no tiene espacio (%.1f GB libres). Las publicaciones se detienen si se llena.") % (found["disk"] / 1024 ** 3)

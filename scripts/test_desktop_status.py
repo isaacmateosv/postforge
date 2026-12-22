@@ -158,6 +158,32 @@ class ConnectionHealthTests(unittest.TestCase):
         self.assertEqual(self.health(disabled=True)['state'],'paused')
         self.assertEqual(self.health(network='facebook',expires='2000-01-01T00:00:00')['state'],'reconnect')
 
+    def test_a_login_that_cannot_renew_shows_its_last_two_weeks(self):
+        soon=lambda days:(datetime.now(timezone.utc)+timedelta(days=days,hours=1)).isoformat()
+        self.assertEqual(self.health(network='facebook',expires=soon(9))['days_left'],9)
+        self.assertIsNone(self.health(network='facebook',expires=soon(40))['days_left'])
+        self.assertIsNone(self.health(network='youtube',expires=soon(1))['days_left'])
+
+    def link(self, network='facebook', url='https://www.facebook.com/v25.0/dialog/oauth?state=x', reachable=True, rows=None, identifier='channel-1', code=200):
+        import json, network_settings
+        rows=[[json.dumps({'network':network,'account':'page 1&x'})]] if rows is None else rows
+        with patch.object(pmlib,'Postiz') as client,patch.object(pmlib,'psql',return_value=rows) as sql, \
+             patch.object(network_settings,'status',return_value={'reachable':reachable,'needs_sync':False}), \
+             patch.object(pmlib,'http',return_value=(code,{'url':url})) as api:
+            client.return_value.org_id='org';client.return_value.base='http://localhost:4200/api/public/v1';client.return_value._key='k'
+            return desktop_status.reconnect_link({},{'id':identifier}),sql,api
+
+    def test_reconnect_opens_the_networks_own_login_for_that_account(self):
+        result,sql,api=self.link()
+        self.assertEqual(result['network'],'facebook')
+        self.assertIn('"organizationId"=\'org\'',sql.call_args.args[0])
+        self.assertTrue(api.call_args.args[1].endswith('/social/facebook?refresh=page%201%26x'))
+
+    def test_reconnect_refuses_unknown_accounts_foreign_links_and_a_dead_address(self):
+        for wrong in (dict(identifier="x' OR 1=1"),dict(identifier=''),dict(rows=[]),dict(network='mastodon'),dict(reachable=False),dict(code=500),
+                      dict(url='http://www.facebook.com/x'),dict(url='https://www.facebook.com.evil.test/x'),dict(url='https://www.facebook.com@evil.test/'),dict(url=None)):
+            with self.subTest(wrong),self.assertRaises(pmlib.PMError):self.link(**wrong)
+
     def refresh_fixture(self, failed=False, renew=True, code=200):
         import json
         before=dict(id='synthetic-channel',name='Synthetic',network='youtube',disabled=False,

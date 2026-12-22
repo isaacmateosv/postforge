@@ -267,6 +267,7 @@ header,footer,main,nav,#baking-visual { max-width:1280px; }
 .network-recovery { margin-top:24px; padding-top:18px; border-top:1px solid var(--border); }
 .network-recovery button { font-size:var(--fs-small); }
 .network-footer { gap:10px; }
+#connection-reconnect + .actions:has(button:not([hidden])) { margin-bottom:16px; }
 .connection-row > button { grid-column:1/-1; justify-self:start; margin-top:8px; }
 #connection-summary { font-size:var(--fs-body); line-height:1.65; margin-bottom:18px; }
 

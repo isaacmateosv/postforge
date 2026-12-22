@@ -107,7 +107,8 @@ La descarga mediante la API en la nube admite archivos de hasta 20 MB. Para arch
 | Enlace temporal nuevo detectado | Pulsa **Usar enlace detectado** y espera la verificación. |
 | Enlace público inaccesible | Revisa Docker/internet y usa **Revisar acceso**. Las conexiones verdes no comprueban la entrega de archivos. |
 | El token se renueva al usarse | Usa **Conexiones → Revisar y renovar**. Reconecta solo si falla. |
-| Una cuenta requiere reconexión | Sigue la guía de esa cuenta y conserva los otros canales. |
+| Una cuenta necesita reconexión | Pulsa **Reconectar** junto a ella, inicia sesión en la red y elige la misma cuenta. PostForge lo confirma. |
+| Facebook o Instagram vence pronto | Duran cerca de 60 días. Pulsa **Reconectar** en cualquier momento antes; los 60 días empiezan de nuevo y las publicaciones programadas no cambian. |
 
 ```text
 Enlace público → contraseña del gateway + autenticador → acceso a Postiz → calendario
