@@ -27,7 +27,8 @@ from gateway_backup import keys
 
 MAGIC=b'PostForge private migration v1\n'
 CHUNK=1024*1024
-MEMBERS={'manifest.json','credentials.env.enc','gateway.enc','postiz.tar'}
+MEMBERS={'manifest.json','credentials.env.enc','gateway.enc','postiz.tar','whatsapp.tar'}
+DATABASE_KEYS=('POSTGRES_USER','POSTGRES_DB','POSTGRES_PASSWORD','DATABASE_URL')
 JOBS=ROOT/'run/backup-jobs'
 
 
@@ -91,8 +92,8 @@ def write_status(identifier, **values):
 
 
 def whatsapp_audience(env):
-    """The contacts behind the "all contacts" Status audience. The WhatsApp session itself never moves:
-    after a restore, linking the same phone brings these contacts back."""
+    """The contacts behind the "all contacts" Status audience. An ordinary backup leaves the WhatsApp
+    session out: after a restore, linking the same phone brings these contacts back."""
     import desktop_status
     try:
         return desktop_status.audience_snapshot(env)
@@ -100,13 +101,25 @@ def whatsapp_audience(env):
         return {}
 
 
-def create_bundle(folder, password, progress):
+def keep_database_login(content, current):
+    """A computer that already ran PostForge has a database with its own login. Restored data goes into
+    that database, so the restored settings must keep opening it."""
+    if not all(current.get(key) for key in DATABASE_KEYS):
+        raise ValueError('This installation has a database but its login is missing from .env. Restore into a fresh installation. / Esta instalación tiene una base de datos, pero falta su acceso en .env. Restaura en una instalación nueva.')
+    lines=[line for line in content.splitlines() if line.partition('=')[0].strip() not in DATABASE_KEYS]
+    return '\n'.join(lines+[key+'='+current[key] for key in DATABASE_KEYS])+'\n'
+
+
+def create_bundle(folder, password, progress, move_whatsapp=False):
+    """With move_whatsapp, the linked WhatsApp session travels too and this computer stops using it."""
+    import whatsapp_move
     env=pmlib.load_env();stamp=time.strftime('%Y%m%d-%H%M%S')
     folder=Path(folder)
     if not folder.is_dir():raise ValueError('Choose an existing destination folder.')
     if folder.resolve().is_relative_to(Path(transfer.UPLOADS).resolve()):raise ValueError('Choose a destination outside the media folder.')
     estimate=transfer.upload_stats(transfer.UPLOADS)[1] if Path(transfer.UPLOADS).is_dir() else 0
     if min(shutil.disk_usage(folder).free,shutil.disk_usage(tempfile.gettempdir()).free)<estimate*6+256*1024*1024:raise ValueError('Not enough free space for a verified backup.')
+    if move_whatsapp:whatsapp_move.check(env)
     output=folder/('PostForge-'+stamp+'-'+secrets.token_hex(3)+'.pfbackup')
     with tempfile.TemporaryDirectory(prefix='postforge-backup-') as temporary:
         work=Path(temporary)
@@ -122,15 +135,28 @@ def create_bundle(folder, password, progress):
         import whatsapp_pending
         statuses=whatsapp_pending.carry()
         if statuses:manifest['whatsapp_statuses']=statuses
-        (work/'manifest.json').write_text(json.dumps(manifest))
-        with tarfile.open(work/'bundle.tar','w') as archive:
-            for name in MEMBERS:
-                if (work/name).is_file():archive.add(work/name,arcname=name)
-        progress('Encrypting the entire backup / Cifrando todo el respaldo',80)
-        seal(work/'bundle.tar',output,password)
-        # Authenticate the completed envelope without retaining plaintext.
-        unseal(output,work/'verified.tar',password)
-    return {'file':str(output),'sha256':digest(output),'verified':True}
+        def finish():
+            (work/'manifest.json').write_text(json.dumps(manifest))
+            with tarfile.open(work/'bundle.tar','w') as archive:
+                for name in sorted(MEMBERS):
+                    if (work/name).is_file():archive.add(work/name,arcname=name)
+            progress('Encrypting the entire backup / Cifrando todo el respaldo',80)
+            seal(work/'bundle.tar',output,password)
+            # Authenticate the completed envelope without retaining plaintext.
+            unseal(output,work/'verified.tar',password)
+        if move_whatsapp:
+            progress('Pausing WhatsApp to copy its session / Pausando WhatsApp para copiar su sesión',72)
+            with whatsapp_move.Moving(env) as moving:
+                manifest['whatsapp_session']=whatsapp_move.snapshot(env,work/'whatsapp.tar')['contacts']
+                try:
+                    finish()
+                    moving.done()
+                except BaseException:
+                    # This computer keeps the session, so no copy of it may remain.
+                    output.unlink(missing_ok=True)
+                    raise
+        else:finish()
+    return {'file':str(output),'sha256':digest(output),'verified':True,'whatsapp_moved':move_whatsapp}
 
 
 def inspect_bundle(path,password,progress,restore=False,replace=False,expected=None):
@@ -156,13 +182,14 @@ def inspect_bundle(path,password,progress,restore=False,replace=False,expected=N
               'media_files':manifest['upload_files'],'media_bytes':manifest['upload_bytes'],'gateway':gateway.is_dir(),
               'telegram':bool(incoming.get('TELEGRAM_OWNER_ID')),'created':manifest.get('created_at'),'restored':False,
               'whatsapp_contacts':len(audience['contacts']) if audience else 0,
-              'whatsapp_statuses':len(statuses)}
+              'whatsapp_statuses':len(statuses),'whatsapp_session':(parts/'whatsapp.tar').is_file()}
         if not restore:return info
         initialized=(ROOT/'data/postgres/PG_VERSION').is_file()
         if initialized and not replace:raise ValueError('Existing data found. Explicit replacement approval is required. / Hay datos existentes. Debes confirmar su reemplazo.')
         current=pmlib.load_env()
-        if initialized and any(incoming.get(k)!=current.get(k) for k in ('POSTGRES_USER','POSTGRES_DB','POSTGRES_PASSWORD')):
-            raise ValueError('Destination database credentials differ. Restore into a fresh installation. / Las credenciales de la base de destino son distintas. Restaura en una instalación nueva.')
+        if initialized and any(incoming.get(k)!=current.get(k) for k in DATABASE_KEYS):
+            telegram_settings.atomic_write(stage,keep_database_login(stage.read_text(encoding='utf-8'),current))
+            incoming=telegram_settings.read_values(stage)
         rollback=None
         if initialized:
             progress('Saving automatic rollback backup / Guardando respaldo de recuperación',30)
@@ -206,17 +233,24 @@ def inspect_bundle(path,password,progress,restore=False,replace=False,expected=N
                 private_write(provider_override,provider_previous,work)
             else:provider_override.unlink(missing_ok=True)
             raise
+        session=False
+        if info['whatsapp_session']:
+            progress('Restoring the linked WhatsApp / Restaurando el WhatsApp vinculado',92)
+            import whatsapp_move
+            # Posts are already in place: without the session the phone can still be linked by QR.
+            try:whatsapp_move.restore(incoming,parts/'whatsapp.tar');session=True
+            except Exception as error:print('WhatsApp session was not restored (%s): %s'%(type(error).__name__,error),file=sys.stderr)
         restored_now=0;waiting=0;ahead=0
         import whatsapp_pending
         try:waiting=whatsapp_pending.bring(statuses);ahead=transfer.scheduled_ahead(incoming)
         except (pmlib.PMError,ValueError,OSError):pass
-        if audience:
+        if audience and not session:
             # Linking the same phone afterwards gives it these contacts back (desktop_status.restore_audience).
             desktop_status.save_carryover(audience)
             try:restored_now=desktop_status.restore_audience_now(incoming)
             except (pmlib.PMError,ValueError,OSError):pass
         info.update(restored=True,rollback=rollback['file'] if rollback else None,services_stopped=True,telegram_paused=True,
-                    whatsapp_contacts_restored=restored_now,posts_held=held,posts_scheduled=ahead,statuses_waiting=waiting)
+                    whatsapp_contacts_restored=restored_now,posts_held=held,posts_scheduled=ahead,statuses_waiting=waiting,whatsapp_session_restored=session)
         return info
 
 
@@ -261,7 +295,7 @@ def worker(identifier):
         with file_lock.exclusive(str(JOBS/'worker.lock'),blocking=False), operation_guard.maintenance(ROOT):
             write_status(identifier,pid=os.getpid())
             progress=lambda message,percent:write_status(identifier,stage=message,percent=percent)
-            if payload['action']=='export':result=create_bundle(payload['folder'],password,progress)
+            if payload['action']=='export':result=create_bundle(payload['folder'],password,progress,move_whatsapp=payload.get('move_whatsapp') is True)
             else:result=inspect_bundle(payload['file'],password,progress,restore=payload['action']=='restore',replace=payload.get('replace') is True,expected=payload.get('fingerprint'))
             write_status(identifier,state='done',percent=100,result=result)
     except Exception as error:

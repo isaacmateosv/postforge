@@ -61,7 +61,9 @@ inside credentials.env.enc. Telegram restores paused. Stop the old host agent,
 then open Telegram settings in the Rust app and explicitly enable it on this host.
 Do not run two receivers for the same bot. Conversation state is not migrated.
 
-Link WhatsApp again by QR. Verify pending posts in Postiz after moving:
+This folder format leaves the WhatsApp session out: link WhatsApp again by QR.
+To move it without a QR, use Backup & Move in the app instead and tick
+"I'm moving to another computer". Verify pending posts in Postiz after moving:
 the archive carries Postiz records and media, and excludes Temporal jobs.
 EOF
   trap - EXIT
@@ -117,6 +119,22 @@ import_bundle() (
   fi
   python3 "$target/scripts/credentials.py" "${args[@]}"
   unset PM_PASSPHRASE
+  if [ -f "$target/data/postgres/PG_VERSION" ]; then
+    # This computer already has a database with its own login. The restored settings must keep opening it.
+    PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$target/scripts:$target/scripts/lib" python3 - "$target/.env" "$work/incoming" <<'PYTHON'
+import sys
+from pathlib import Path
+import telegram_settings
+from backup_assistant import keep_database_login
+
+current, incoming = Path(sys.argv[1]), Path(sys.argv[2])
+try:
+    kept = keep_database_login(incoming.read_text(encoding="utf-8"), telegram_settings.read_values(current) if current.is_file() else {})
+except ValueError as error:
+    sys.exit("✖ %s" % error)
+telegram_settings.atomic_write(incoming, kept)
+PYTHON
+  fi
   if [ "$stop_first" = true ] && [ -f "$target/.env" ]; then
     "$target/postforge.sh" stop --force --keep-docker
   fi

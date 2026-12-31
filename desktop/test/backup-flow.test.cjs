@@ -19,7 +19,7 @@ function fixture({failure=false}={}) {
     }};
   const source=fs.readFileSync(path.join(__dirname,'../ui/app.js'),'utf8');
   vm.createContext(context);vm.runInContext(source.slice(source.indexOf('function backupSetMode('),source.indexOf('if (window.__TAURI__?.event) {',source.indexOf('function backupSetMode('))),context);
-  return {...context,handlers,calls,focus,setEngine:fn=>{context.engine=fn;}};
+  return {...context,handlers,calls,focus,setEngine:fn=>{context.engine=fn;},setModal:fn=>{context.modal=fn;}};
 }
 test('Restore opens a file workflow and clears misleading export success',()=>{
   const f=fixture();f.$('backup-stage').textContent='Complete';f.$('backup-result').textContent='Old backup';f.state.backupPath='/old/folder';
@@ -74,4 +74,18 @@ test('reopening finds an existing background task and resumes only its progress'
   const f=fixture();f.setEngine(async(op)=>op==='backup_recent'?{task:{id:'a'.repeat(32),action:'inspect'}}:{state:'done',result:{file:'/private/source.pfbackup',fingerprint:'b'.repeat(64),rows:1,media_files:0}});
   await f.backupOpen('export');assert.equal(f.$('backup-mode').value,'inspect');assert.equal(f.$('backup-start').disabled,true);assert.equal(f.$('backup-resume').hidden,false);
   await f.handlers['backup-resume']();assert.equal(f.state.backupPath,'/private/source.pfbackup');assert.equal(f.$('backup-restore').hidden,false);assert.equal(f.$('backup-old-host').checked,false);
+});
+
+test('WhatsApp moves only when chosen and confirmed',async()=>{
+  const run=async(checked,answer)=>{
+    const f=fixture();let asked=0;f.setModal(async()=>{asked++;return answer;});
+    f.backupSetMode('export');f.state.backupPath='/folder';f.$('backup-password').value=f.$('backup-confirm').value='test passphrase';
+    assert.equal(f.$('backup-move').checked,false);f.$('backup-move').checked=checked;
+    await f.backupRun('export');
+    return {asked,sent:f.calls.filter(call=>call.operation==='backup_start').map(call=>call.payload.move_whatsapp===true)};
+  };
+  assert.deepEqual(await run(false,true),{asked:0,sent:[false]});
+  assert.deepEqual(await run(true,false),{asked:1,sent:[]});
+  assert.deepEqual(await run(true,true),{asked:1,sent:[true]});
+  const f=fixture();f.backupSetMode('inspect');assert.equal(f.$('backup-move-row').hidden,true);
 });

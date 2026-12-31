@@ -53,3 +53,17 @@ test('a restore says what happens to pending posts and Statuses',()=>{
   ui.complete('restore',{...INSPECTED,restored:true,posts_scheduled:3,posts_held:2,statuses_waiting:1});
   assert.match(ui.result(),/3 scheduled posts continue here/);assert.match(ui.result(),/2 posts whose time already passed are drafts/);assert.match(ui.result(),/1 WhatsApp Statuses wait/);
 });
+
+test('a moved session is announced, needs no QR, and falls back to one if it did not arrive',()=>{
+  const ui=backup();
+  ui.complete('inspect',{...INSPECTED,whatsapp_contacts:1168,whatsapp_session:true});
+  assert.match(ui.result(),/\nWhatsApp: the linked session moves here, no QR needed$/);
+  ui.complete('restore',{...INSPECTED,whatsapp_contacts:1168,whatsapp_session:true,whatsapp_session_restored:true,rollback:null});
+  assert.match(ui.result(),/connects without a QR when services start\.$/);
+  ui.complete('restore',{...INSPECTED,whatsapp_contacts:1168,whatsapp_session:true,whatsapp_session_restored:false,rollback:null});
+  assert.match(ui.result(),/could not be restored\. Link the phone by QR\.$/);
+  ui.complete('export',{file:'/b.pfbackup',sha256:'x',whatsapp_moved:true});
+  assert.match(ui.result(),/no longer runs on this computer/);
+  ui.complete('export',{file:'/b.pfbackup',sha256:'x',whatsapp_moved:false});
+  assert.match(ui.result(),/SHA-256: x$/);
+});

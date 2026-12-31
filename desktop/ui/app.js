@@ -811,14 +811,15 @@ async function waState() {
     const result = await engine(showingQR ? "whatsapp_connect" : "whatsapp_state");
     if (showingQR && result.qr && $("wa-qr").getAttribute("src") !== result.qr) $("wa-qr").src = result.qr;
     const who=[result.profile_name,result.number].filter(Boolean).join(" · ");
-    const activation=result.state==="activation_required";
-    $("wa-state").textContent = result.connected ? text("✓ Connected","✓ Conectado")+(who?" · "+who:"") : activation ? text("○ Paused · Evolution needs its free account activated","○ En pausa · Evolution necesita activar su cuenta gratuita") : text("○ Not linked · get a QR and scan it with the phone","○ Sin vincular · obtén un QR y escanéalo con el teléfono");
+    const activation=result.state==="activation_required",moved=result.state==="moved";
+    $("wa-state").textContent = result.connected ? text("✓ Connected","✓ Conectado")+(who?" · "+who:"") : activation ? text("○ Paused · Evolution needs its free account activated","○ En pausa · Evolution necesita activar su cuenta gratuita") : moved ? text("○ Moved to another computer","○ Trasladado a otro computador") : text("○ Not linked · get a QR and scan it with the phone","○ Sin vincular · obtén un QR y escanéalo con el teléfono");
     $("wa-activate").hidden = !activation;
     $("wa-state").classList.toggle("connected", result.connected);
     $("whatsapp-title").textContent = result.connected ? "WhatsApp" : text("Connect WhatsApp", "Conecta WhatsApp");
-    $("wa-refresh").hidden = result.connected || activation;
+    $("wa-refresh").hidden = result.connected || activation || moved;
+    $("wa-use-here").hidden = !moved;
     $("wa-logout").hidden = !result.connected;
-    $("wa-pair-help").hidden = !!result.connected || activation;
+    $("wa-pair-help").hidden = !!result.connected || activation || moved;
     $("wa-refresh").classList.toggle("primary", !result.connected);
     $("wa-close").classList.toggle("primary", !!result.connected);
     if (result.connected) {
@@ -1063,6 +1064,13 @@ bind("wa-logout", async () => {
   try{await engine("whatsapp_logout",{confirmed:true});$("wa-feedback").textContent=text("✓ Unlinked. Get a QR to link a phone.","✓ Desvinculado. Obtén un QR para vincular un teléfono.");waHadQR=false;await waState();clearInterval(waTimer);waTimer=setInterval(waState,4000);await refreshDashboard(true);}
   catch(error){$("wa-feedback").textContent=friendlyError(error);}
   finally{$("wa-logout").disabled=false;$("wa-feedback").classList?.remove("working");}
+});
+bind("wa-use-here", async () => {
+  if(!await modal(text("Use WhatsApp here again?","¿Volver a usar WhatsApp aquí?"),text("Do this only if the other computer never used this WhatsApp, or no longer does. Two computers sharing one session break it, and the phone would need a new QR.","Hazlo solo si el otro computador nunca usó este WhatsApp o ya no lo usa. Si dos computadores comparten una sesión, se daña y el teléfono necesitaría un QR nuevo."),text("Use here","Usar aquí")))return;
+  $("wa-use-here").disabled=true;
+  try{await engine("whatsapp_use_here",{confirmed:true});$("wa-feedback").textContent=text("Reconnecting. This takes a few seconds.","Reconectando. Tarda unos segundos.");clearInterval(waTimer);waTimer=setInterval(waState,4000);}
+  catch(error){$("wa-feedback").textContent=friendlyError(error);}
+  finally{$("wa-use-here").disabled=false;}
 });
 $("whatsapp-settings").oncancel = waClose;
 bind("wa-refresh", async () => {
@@ -1347,7 +1355,7 @@ function backupSetMode(mode) {
   ["backup-path","backup-stage","backup-result","backup-password","backup-confirm"].forEach(id=>{$(id).textContent="";if("value" in $(id)) $(id).value="";});
   $("backup-stage").dataset.error="false";$("backup-progress").hidden=true;$("backup-progress").value=0;
   const exporting=mode==="export";
-  $("backup-confirm-row").hidden=!exporting;
+  $("backup-confirm-row").hidden=!exporting;$("backup-move-row").hidden=!exporting;$("backup-move").checked=false;
   $("backup-pick").textContent=exporting ? text("Choose destination folder","Elegir carpeta de destino") : text("Choose backup file","Elegir archivo de respaldo");
   $("backup-start").textContent=exporting ? text("Create backup","Crear respaldo") : text("Inspect backup","Revisar respaldo");
   $("backup-instructions").textContent=exporting ? text("Choose a folder. The encrypted file includes all retained media, so videos can make it large.","Elige una carpeta. El archivo cifrado incluye todos los archivos conservados; los videos pueden hacerlo grande.") : text("Choose your .pfbackup file and enter its passphrase. Inspecting it does not replace data or stop services. Restore on the destination computer after inspection.","Elige tu archivo .pfbackup e ingresa su contraseña. Revisarlo no reemplaza datos ni detiene servicios. Restáuralo en el equipo de destino después de la revisión.");
@@ -1364,7 +1372,7 @@ async function backupOpen(mode) {
   if(state.backupJob){
     const job=state.backupJob;state.backupPath=job.location || state.backupPath;
     const exporting=job.action==="export";$("backup-mode").value=exporting?"export":"inspect";
-    $("backup-confirm-row").hidden=!exporting;
+    $("backup-confirm-row").hidden=!exporting;$("backup-move-row").hidden=!exporting;
     $("backup-export-mode").setAttribute("aria-pressed",String(exporting));$("backup-inspect-mode").setAttribute("aria-pressed",String(!exporting));
     $("backup-path").textContent=state.backupPath || "";
     $("backup-stage").textContent=text("An operation is already running. Resume progress; do not start another one.","Ya hay una operación en curso. Retoma su progreso; no inicies otra.");
@@ -1379,6 +1387,8 @@ function backupControls(){
 }
 function backupWhatsAppNote(data){
   const count=number=>number.toLocaleString(state.language==="es"?"es-EC":"en");
+  if(data.whatsapp_session_restored)return "\n"+text("WhatsApp: the linked session arrived. It connects without a QR when services start.","WhatsApp: llegó la sesión vinculada. Se conecta sin QR al iniciar los servicios.");
+  if(data.whatsapp_session)return "\n"+text("WhatsApp: the session could not be restored. Link the phone by QR.","WhatsApp: no se pudo restaurar la sesión. Vincula el teléfono con QR.");
   if(data.whatsapp_contacts_restored)return "\n"+text("WhatsApp: ","WhatsApp: ")+count(data.whatsapp_contacts_restored)+text(" Status contacts restored for the linked phone."," contactos de Estado restaurados para el teléfono vinculado.");
   if(data.whatsapp_contacts)return "\n"+text("WhatsApp: link the same phone to bring back its ","WhatsApp: vincula el mismo teléfono para recuperar sus ")+count(data.whatsapp_contacts)+text(" Status contacts."," contactos de Estado.");
   return "";
@@ -1396,12 +1406,12 @@ function backupComplete(action,data){
     if(data.file)state.backupPath=data.file;
     state.backupInspection=data;
     $("backup-result").textContent=text("Verified backup","Respaldo verificado")+"\n"+data.rows+text(" database rows · "," registros · ")+data.media_files+text(" media files"," archivos")+"\n"+text("Gateway: ","Acceso seguro: ")+(data.gateway?"✓":"—")+text(" · Telegram: "," · Telegram: ")+(data.telegram?"✓":"—")+"\n"+
-      (data.whatsapp_contacts?text("WhatsApp: ","WhatsApp: ")+data.whatsapp_contacts.toLocaleString(state.language==="es"?"es-EC":"en")+text(" Status contacts · they return when you link the same phone"," contactos de Estado · vuelven al vincular el mismo teléfono"):text("WhatsApp: link the phone by QR after restoring","WhatsApp: vincula el teléfono con QR después de restaurar"));
+      (data.whatsapp_session?text("WhatsApp: the linked session moves here, no QR needed","WhatsApp: la sesión vinculada se traslada aquí, sin QR"):data.whatsapp_contacts?text("WhatsApp: ","WhatsApp: ")+data.whatsapp_contacts.toLocaleString(state.language==="es"?"es-EC":"en")+text(" Status contacts · they return when you link the same phone"," contactos de Estado · vuelven al vincular el mismo teléfono"):text("WhatsApp: link the phone by QR after restoring","WhatsApp: vincula el teléfono con QR después de restaurar"));
     ["backup-restore","backup-replace-row","backup-old-host-row"].forEach(id=>$(id).hidden=false);
     $("backup-old-host").checked=false;$("backup-replace").checked=false;
     $("backup-stage").textContent=text("Enter the passphrase again when ready to restore.","Ingresa otra vez la contraseña cuando vayas a restaurarlo.");
   }else if(action==="export"){
-    $("backup-result").textContent=text("Verified encrypted backup saved:\n","Respaldo cifrado y verificado guardado:\n")+data.file+"\nSHA-256: "+data.sha256;
+    $("backup-result").textContent=text("Verified encrypted backup saved:\n","Respaldo cifrado y verificado guardado:\n")+data.file+"\nSHA-256: "+data.sha256+(data.whatsapp_moved?"\n"+text("WhatsApp travels in this file and no longer runs on this computer. If you cancel the move, open WhatsApp here and choose “Use WhatsApp here again”.","WhatsApp viaja en este archivo y ya no funciona en este computador. Si cancelas el traslado, abre WhatsApp aquí y elige “Volver a usar WhatsApp aquí”."):"");
     $("backup-stage").textContent=text("Complete","Completado");
   }else{
     backupClearInspection();$("backup-result").textContent=text("Restored. Services remain stopped. Before starting: verify the public URL, gateway login, channels and schedules. Check WhatsApp linking. Enable Telegram only after the previous host is stopped.","Restaurado. Los servicios siguen detenidos. Antes de iniciarlos, verifica la URL pública, el acceso seguro, los canales y los horarios. Revisa la vinculación de WhatsApp. Activa Telegram solo cuando el equipo anterior esté detenido.")+backupWhatsAppNote(data)+backupPendingNote(data)+(data.rollback?"\n"+text("Rollback backup: ","Respaldo de recuperación: ")+data.rollback:"");
@@ -1443,12 +1453,13 @@ async function backupRun(action) {
   const password=$("backup-password").value;
   if(!state.backupPath || password.length<12){$("backup-stage").textContent=text("Choose a location and a passphrase of at least 12 characters.","Elige una ubicación y una contraseña de al menos 12 caracteres.");return;}
   if(action==="export" && password!==$("backup-confirm").value){$("backup-stage").textContent=text("Passphrases do not match.","Las contraseñas no coinciden.");return;}
-  const payload={action,password};if(action==="export")payload.folder=state.backupPath;else payload.file=state.backupPath;
+  const payload={action,password};if(action==="export"){payload.folder=state.backupPath;if($("backup-move").checked)payload.move_whatsapp=true;}else payload.file=state.backupPath;
   if(action==="restore"){
     if(!state.backupInspection || !$("backup-old-host").checked){$("backup-stage").textContent=text("Confirm that the previous host is stopped.","Confirma que el equipo anterior esté detenido.");return;}
     if(!await modal(text("Restore local data?","¿Restaurar los datos locales?"),text("Local publishing services will stop. Verify restored channels before starting them again. Telegram stays paused.","Los servicios locales de publicación se detendrán. Verifica los canales restaurados antes de iniciarlos otra vez. Telegram queda en pausa."),text("Restore","Restaurar")))return;
     Object.assign(payload,{confirmed:true,fingerprint:state.backupInspection.fingerprint,replace:$("backup-replace").checked});
   }
+  if(payload.move_whatsapp && !await modal(text("Move WhatsApp to another computer?","¿Trasladar WhatsApp a otro computador?"),text("WhatsApp disconnects here once the backup is ready, and connects on the other computer after you restore it there. The phone stays linked.","WhatsApp se desconecta aquí cuando el respaldo esté listo y se conecta en el otro computador después de restaurarlo. El teléfono sigue vinculado."),text("Create and move","Crear y trasladar")))return;
   state.backupBusy=true;backupControls();updateTray();$("backup-stage").classList?.add("working");$("backup-stage").dataset.error="false";$("backup-stage").textContent=text("Starting…","Iniciando…");$("backup-result").textContent="";$("backup-progress").hidden=false;$("backup-progress").value=0;
   try{
     const job=await engine("backup_start",payload);state.backupJob={id:job.id,action,location:state.backupPath};

@@ -11,6 +11,9 @@ it creates is removed at the end.
     python3 scripts/rehearse_migration.py            backup, install, restore and compare
     python3 scripts/rehearse_migration.py --boot     also start the restored Postiz and query it
                                                      (needs about 850 MB of free Docker memory)
+    python3 scripts/rehearse_migration.py --whatsapp move the linked WhatsApp session as well: WhatsApp pauses
+                                                     here for about a minute, then resumes on this computer
+    python3 scripts/rehearse_migration.py --used     also restore over a copy that already had its own database
 """
 import argparse
 import hashlib
@@ -60,7 +63,7 @@ if verb == "stop":
     for item in args[1:]:
         name = subprocess.run([DOCKER, "inspect", "-f", "{{.Name}}", item], capture_output=True, text=True).stdout.strip()
         if not name.startswith("/" + PREFIX): refuse("not a rehearsal container")
-elif verb in ("exec", "inspect", "logs", "start"):
+elif verb in ("exec", "inspect", "logs", "start", "restart"):
     if not any(a.startswith(PREFIX) for a in args): refuse("not a rehearsal container")
 elif verb not in ("info", "version"): refuse("not part of a restore")
 os.execv(DOCKER, [DOCKER] + args)
@@ -229,10 +232,79 @@ def boot(docker, folder, environment, env):
     return json.loads(done.stdout)["channels"], patches, recovery, picked
 
 
+def inside(folder, environment, code):
+    """Run PostForge's own code in the copy."""
+    done = subprocess.run([sys.executable, "-B", "-c", "import sys; sys.path[:0] = ['scripts', 'scripts/lib']; import pmlib, whatsapp_move as w; "
+                           "e = pmlib.load_env(); " + code], cwd=folder, env=environment, capture_output=True, text=True, timeout=180)
+    if done.returncode:
+        raise Failed("The copy failed: " + done.stderr.strip()[-300:])
+    return done.stdout.strip()
+
+
+def whatsapp(docker, folder, environment, env, live, check):
+    """The moved session in the copy: complete, loaded by Evolution, and released by parking. The copy has no
+    Internet access, so WhatsApp itself never sees two computers."""
+    check("the WhatsApp session is identical", json.loads(inside(folder, environment, "import json; print(json.dumps(w._facts(e)))")) == live,
+          "%d contacts" % live["contacts"])
+    done = subprocess.run(["docker", "compose", "-f", "docker-compose.yml", "--env-file", ".env", "up", "-d", "evolution-api"],
+                          cwd=folder, env=environment, capture_output=True, text=True, timeout=300)
+    if done.returncode:
+        raise Failed("Evolution did not start in the copy: " + done.stderr[-400:])
+    script = ("fetch('http://localhost:8080/instance/fetchInstances',{headers:{apikey:process.argv[1]}}).then(async r=>{const b=await r.json();"
+              "console.log(JSON.stringify(b.map(i=>[i.id,i.name,!!i.ownerJid])))}).catch(()=>process.exit(1))")
+
+    def loaded():
+        for _ in range(60):
+            done = subprocess.run([docker, "exec", PREFIX + "evolution-api", "node", "-e", script, env.get("AUTHENTICATION_API_KEY", "")], capture_output=True, text=True)
+            if done.returncode == 0:
+                return json.loads(done.stdout)
+            time.sleep(1)
+        raise Failed("Evolution did not answer in the copy")
+
+    def in_use(expected):
+        """Whether Evolution holds the session in memory. It loads instances shortly after it starts answering."""
+        probe = ("fetch('http://localhost:8080/instance/connectionState/'+process.argv[2],{headers:{apikey:process.argv[1]}})"
+                 ".then(async r=>console.log(((await r.json()).instance||{}).state||'none'))")
+        for _ in range(15 if expected else 10):
+            state = subprocess.run([docker, "exec", PREFIX + "evolution-api", "node", "-e", probe, env.get("AUTHENTICATION_API_KEY", ""),
+                                    env.get("WA_INSTANCE", "status-engine")], capture_output=True, text=True).stdout.strip()
+            if state not in ("", "none"):
+                return True
+            time.sleep(1)
+        return False
+    found = loaded()
+    check("Evolution loads the moved session with its phone", found == [[live["instance"], env.get("WA_INSTANCE", "status-engine"), True]] and in_use(True))
+    inside(folder, environment, "w._rename_client(e, w.CLIENT, w.PARKED); w._docker('restart')")
+    check("a parked session is not used", loaded() == [] and not in_use(False) and inside(folder, environment, "print(bool(w.parked(e)))") == "True")
+    inside(folder, environment, "w.unpark(e)")
+    check("and can be used again", len(loaded()) == 1 and in_use(True))
+
+
+def used(docker, folder, environment, env, backup, password, fingerprint, before, check):
+    """Restore over a copy whose database was created with another password."""
+    other = secrets.token_hex(16)
+    done = subprocess.run([docker, "exec", PREFIX + "postgres", "psql", "-U", env["POSTGRES_USER"], "-d", env["POSTGRES_DB"], "-c",
+                           "ALTER ROLE \"%s\" PASSWORD '%s'" % (env["POSTGRES_USER"], other)], capture_output=True)
+    if done.returncode:
+        raise Failed("The copy's database login could not be changed")
+    path = folder / ".env"
+    path.write_text(path.read_text().replace(env["POSTGRES_PASSWORD"], other))
+    job(folder, environment, {"action": "restore", "file": backup, "password": password, "confirmed": True, "fingerprint": fingerprint, "replace": True})
+    after = tables(docker, PREFIX + "postgres", env)
+    check("restoring over a used installation brings the same data", (before[0], before[1]) == (after[0], after[1]))
+    settings = telegram_settings.read_values(path)
+    # Over TCP from another container, as Postiz connects: the local socket accepts any password.
+    login = subprocess.run([docker, "run", "--rm", "--network", PROJECT + "_default", "--entrypoint", "psql", "postgres:15-alpine",
+                            settings["DATABASE_URL"].replace("@pm-postgres", "@postgres").split("?")[0], "-tAc", "SELECT 1"], capture_output=True, text=True)
+    check("its database still opens with the restored settings", settings["POSTGRES_PASSWORD"] == other and login.stdout.strip() == "1", login.stderr.strip()[-200:].replace(other, "***"))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0], epilog=__doc__.split("\n", 2)[2],
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--boot", action="store_true", help="also start the restored Postiz and query it")
+    parser.add_argument("--whatsapp", action="store_true", help="also move the linked WhatsApp session; it pauses here for about a minute")
+    parser.add_argument("--used", action="store_true", help="also restore over a copy that already had its own database")
     options = parser.parse_args()
     docker = shutil.which("docker") or "/usr/local/bin/docker"
     env = pmlib.load_env()
@@ -249,12 +321,22 @@ def main():
         say(("  ✓ " if good else "  ✖ ") + name + (": " + detail if detail else ""))
         if not good:
             problems.append(name)
+    live_session = None
     try:
+        if options.whatsapp:
+            import whatsapp_move
+            whatsapp_move.check(env)
+            live_session = whatsapp_move._facts(env)
         say("1/5 Backing up this installation")
         password = secrets.token_urlsafe(24)
         live = dict(os.environ, PYTHONUTF8="1")
         before = tables(docker, "pm-postgres", env)
-        backup = job(ROOT, live, {"action": "export", "folder": str(work), "password": password})
+        backup = job(ROOT, live, {"action": "export", "folder": str(work), "password": password, "move_whatsapp": options.whatsapp})
+        if options.whatsapp:
+            check("this computer released WhatsApp", backup["whatsapp_moved"] and whatsapp_move.parked(env) is not None)
+            live_session = whatsapp_move._facts(env)  # as copied: Evolution was stopped before the copy
+            whatsapp_move.unpark(env)
+            say("   WhatsApp is in use on this computer again")
         say("   %.0f MB, verified" % (os.path.getsize(backup["file"]) / 1e6))
 
         say("2/5 Installing PostForge in an empty folder")
@@ -298,7 +380,10 @@ def main():
         check("settings are private", os.name == "nt" or (folder / ".env").stat().st_mode & 0o777 == 0o600)
         check("Telegram stays paused, so two computers never share the bot", not telegram_settings.active(telegram_settings.configuration(folder)))
         contacts = found.get("whatsapp_contacts", 0)
-        check("Status contacts wait for the same phone", not contacts or (folder / "run/wa-audience-carryover.json").is_file() or any((folder / "run").glob("*audience*")), "%d contacts" % contacts)
+        if options.whatsapp:
+            check("the linked WhatsApp session arrived", found.get("whatsapp_session") and restored.get("whatsapp_session_restored"))
+        else:
+            check("Status contacts wait for the same phone", not contacts or (folder / "run/wa-audience-carryover.json").is_file() or any((folder / "run").glob("*audience*")), "%d contacts" % contacts)
         import whatsapp_pending
         check("unsent Statuses wait for a new approval", restored.get("statuses_waiting", 0) == len(whatsapp_pending.carry()), str(restored.get("statuses_waiting", 0)))
         try:
@@ -306,6 +391,11 @@ def main():
             check("a second restore asks before replacing data", not again)
         except Failed as error:
             check("a second restore asks before replacing data", "Existing data" in str(error))
+
+        if options.whatsapp:
+            whatsapp(docker, folder, environment, env, live_session, check)
+        if options.used:
+            used(docker, folder, environment, env, backup["file"], password, found["fingerprint"], before, check)
 
         say("5/5 Starting the restored Postiz" if options.boot else "5/5 Skipped starting the restored Postiz (use --boot)")
         if options.boot:
@@ -317,6 +407,8 @@ def main():
         final = tables(docker, "pm-postgres", env)
         check("the live installation is unchanged", final[1] == before[1] and final[0].get("Post") == before[0].get("Post"))
     finally:
+        if options.whatsapp and live_session and whatsapp_move.parked(env) is not None:
+            whatsapp_move.unpark(env)
         if (folder / "docker-compose.yml").is_file():
             subprocess.run([docker, "compose", "-p", PROJECT, "-f", str(folder / "docker-compose.yml"), "--env-file",
                             str(folder / ".env") if (folder / ".env").is_file() else os.devnull, "down", "-v", "--timeout", "10"], cwd=folder, capture_output=True)

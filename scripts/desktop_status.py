@@ -27,6 +27,13 @@ def whatsapp(env, connect=False):
     state = (body.get('instance') or {}).get('state') if isinstance(body, dict) else None
     if state == 'open':
         return dict({'connected': True, 'state': 'open'}, **whatsapp_identity(env, instance, headers))
+    if code in (200, 404) and not state:  # Evolution knows a parked instance by name but gives it no state
+        import whatsapp_move
+        moved = whatsapp_move.parked(env)
+        if moved is not None:
+            if connect:
+                raise pmlib.PMError('This WhatsApp was moved to another computer. Use it here again before linking a phone. / Este WhatsApp se trasladó a otro computador. Vuelve a usarlo aquí antes de vincular un teléfono.')
+            return {'connected': False, 'state': 'moved', 'moved_at': moved}
     if not connect:
         return {'connected': False, 'state': state or 'unavailable'}
     if code == 404:
@@ -54,6 +61,17 @@ def whatsapp_identity(env, instance, headers):
     digits = str(item.get('ownerJid') or '').split('@')[0].split(':')[0]
     name = str(item.get('profileName') or '').strip()[:80]
     return {'number': '+' + digits if digits.isdigit() and 6 <= len(digits) <= 15 else None, 'profile_name': name or None}
+
+
+def whatsapp_use_here(env, payload):
+    """Undo a move that was never completed: this computer uses its WhatsApp session again."""
+    if payload.get('confirmed') is not True:
+        raise ValueError('Confirm that no other computer uses this WhatsApp. / Confirma que ningún otro computador usa este WhatsApp.')
+    import operation_guard
+    import whatsapp_move
+    with operation_guard.maintenance(pmlib.ROOT):
+        whatsapp_move.unpark(env)
+    return {'restored': True}
 
 
 def whatsapp_logout(env, payload):

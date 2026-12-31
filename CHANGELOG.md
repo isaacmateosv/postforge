@@ -1,6 +1,12 @@
 # Changelog
 
-## [Unreleased]
+## [2.4.0]
+
+- Moving computers can take the linked WhatsApp along, with no new QR. Check **I'm moving to another computer** when creating the backup: this computer stops using WhatsApp and the other one connects after the restore. **Use WhatsApp here again** undoes a cancelled move. Ordinary backups still leave the session out. Install this version on both computers first; older versions can't open a backup that carries the session
+- A backup can be restored on a computer that already ran PostForge. Its database keeps its own login; until now the restore was refused because the two passwords differed
+- Restoring on an empty computer no longer fails with “database does not exist” when the computer is slow or busy. It waits for the finished database, for up to three minutes
+- The older folder format (`scripts/migrate.sh import`) also keeps the database login of a computer already in use
+- `scripts/rehearse_migration.py` can also rehearse the WhatsApp move (`--whatsapp`) and a computer already in use (`--used`)
 
 ## [2.3.1]
 

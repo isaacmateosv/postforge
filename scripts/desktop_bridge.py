@@ -66,6 +66,9 @@ def dispatch(operation, payload):
     if operation == "whatsapp_receipts":
         import desktop_status
         return desktop_status.receipts(env,payload)
+    if operation == "whatsapp_use_here":
+        import desktop_status
+        return desktop_status.whatsapp_use_here(env, payload)
     if operation == "whatsapp_logout":
         import desktop_status
         return desktop_status.whatsapp_logout(env, payload)

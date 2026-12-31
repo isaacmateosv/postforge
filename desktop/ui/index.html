@@ -307,7 +307,7 @@
 <label for="wa-audience" data-en="Default audience" data-es="Audiencia predeterminada"></label><select id="wa-audience"><option value="all" data-en="All contacts" data-es="Todos los contactos"></option><option value="test" data-en="Selected contacts" data-es="Contactos seleccionados"></option></select>
 <label id="wa-recipient-field"><span data-en="Phone numbers with country code · separated by commas" data-es="Números con código de país · separados por comas"></span><textarea id="wa-recipients" rows="2" placeholder="+593…"></textarea></label>
 <button id="wa-audience-save" data-en="Save audience" data-es="Guardar audiencia"></button><p id="wa-audience-result" role="status"></p></details>
-<div class="actions between dialog-footer"><span class="actions wrap"><button id="wa-logout" class="danger" hidden data-en="Unlink this phone" data-es="Desvincular este teléfono"></button></span><span class="actions wrap"><button id="wa-refresh" data-en="Get / refresh QR" data-es="Obtener / renovar QR"></button><button id="wa-close" class="primary" data-en="Done" data-es="Listo"></button></span></div>
+<div class="actions between dialog-footer"><span class="actions wrap"><button id="wa-use-here" hidden data-en="Use WhatsApp here again" data-es="Volver a usar WhatsApp aquí"></button><button id="wa-logout" class="danger" hidden data-en="Unlink this phone" data-es="Desvincular este teléfono"></button></span><span class="actions wrap"><button id="wa-refresh" data-en="Get / refresh QR" data-es="Obtener / renovar QR"></button><button id="wa-close" class="primary" data-en="Done" data-es="Listo"></button></span></div>
 </dialog>
 
 <dialog hidden role="dialog" id="modal" aria-labelledby="modal-title">
@@ -377,6 +377,7 @@
 <button id="backup-pick" data-en="Choose destination" data-es="Elegir destino"></button><p id="backup-path" class="hint"></p>
 <label><span data-en="Passphrase · at least 12 characters" data-es="Contraseña · al menos 12 caracteres"></span><input id="backup-password" type="password" autocomplete="new-password"></label>
 <label id="backup-confirm-row"><span data-en="Confirm passphrase" data-es="Confirma la contraseña"></span><input id="backup-confirm" type="password" autocomplete="new-password"></label>
+<label id="backup-move-row"><input id="backup-move" type="checkbox"><span data-en="I'm moving to another computer: take the linked WhatsApp too. This computer stops using it." data-es="Me traslado a otro computador: lleva también el WhatsApp vinculado. Este computador deja de usarlo."></span></label>
 <progress id="backup-progress" value="0" max="100" hidden></progress><p id="backup-stage" role="status"></p><div id="backup-result"></div>
 <label id="backup-replace-row" hidden><input id="backup-replace" type="checkbox"><span data-en="Replace existing local Postiz data (a rollback backup is created first)." data-es="Reemplazar los datos locales de Postiz (primero se crea un respaldo de recuperación)."></span></label>
 <label id="backup-old-host-row" hidden><input id="backup-old-host" type="checkbox"><span data-en="The previous publishing host is stopped." data-es="El equipo que publicaba anteriormente está detenido."></span></label>

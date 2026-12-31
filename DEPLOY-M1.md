@@ -40,7 +40,8 @@ Carry the resulting folder privately. Install its package on the destination and
 **Backup & Move → Restore**. The passphrase cannot be recovered.
 
 Backups include encrypted credentials, Postiz data/media and the exact release installer/checksum.
-They exclude WhatsApp session and Redis state; link WhatsApp on the destination by QR. They keep the Status audience's contacts, which return when the same phone is linked.
+Check **I'm moving to another computer** to take the linked WhatsApp session too; the old Mac stops using it.
+An ordinary backup excludes the session and Redis state; link WhatsApp on the destination by QR. Both keep the Status audience's contacts, which return when the same phone is linked.
 Use one active machine for the same tunnel and account workflow during cutover.
 
 ## Operations

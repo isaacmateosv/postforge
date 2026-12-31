@@ -12,7 +12,7 @@
     import FILE         restore FILE into this machine's Postiz, before Postiz first starts
                         (refuses if Postiz is running or already has tables; --replace to overwrite).
 
-The WhatsApp session, Redis and Temporal's databases are never moved (see DEPLOY-M1.md §8).
+This file never includes the WhatsApp session (whatsapp_move.py moves it), Redis or Temporal's databases.
 """
 import argparse
 import json
@@ -68,8 +68,10 @@ def need_postgres():
         info("Starting Postgres only...")
         pmlib.run(["docker", "compose", "--env-file", os.path.join(pmlib.ROOT, ".env"),
                    "-f", os.path.join(pmlib.ROOT, "docker-compose.yml"), "up", "-d", "postgres"])
-    for _ in range(30):
-        if subprocess.run(["docker", "exec", "pm-postgres", "pg_isready", "-q"]).returncode == 0:
+    # On an empty computer Postgres first runs a temporary server, reachable only inside its container
+    # through a socket, and creates the database there. Over TCP only the finished server answers.
+    for _ in range(90):
+        if subprocess.run(["docker", "exec", "pm-postgres", "pg_isready", "-q", "-h", "127.0.0.1"]).returncode == 0:
             return
         time.sleep(2)
     raise PMError("Postgres did not become ready")

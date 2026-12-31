@@ -308,7 +308,8 @@ def reachable(env):
     except pmlib.PMError:
         return False
     state = (body.get("instance") or {}).get("state") if isinstance(body, dict) else None
-    return code < 500 and code != 404 and state not in ("close", "connecting")
+    # 200 without a state: the instance exists but is not loaded, as after moving it to another computer.
+    return code < 500 and code != 404 and not (code == 200 and not state) and state not in ("close", "connecting")
 
 
 def process(env, dry_run=False):
